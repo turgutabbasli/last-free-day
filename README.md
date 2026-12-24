@@ -4,10 +4,9 @@ An agent that contests wrong container late fees, and keeps contesting them unti
 
 **Status, 25 December 2026:** a case runs in the browser from the invoice PDF to its end. You approve the first
 message, then play the carrier. The four demo cases have also run
-with real models (Gemini 3.5 Flash-Lite, with 3.1 Flash-Lite as the fallback), but only a few times and without a
-measured success rate. The default is still the offline stand-in. The failure lab works on a local
-installation. The evaluation is not built, and nothing is deployed. See
-[docs/PLAN.md](docs/PLAN.md).
+with real models (Gemini 3.5 Flash-Lite, with 3.1 Flash-Lite as the fallback). The default is the offline stand-in.
+The failure lab works on a local installation. The evaluation is built, and its first full run is not finished: the
+free quota ended after 22 of the 40 cases. Nothing is deployed. See [docs/PLAN.md](docs/PLAN.md).
 
 This is not legal advice. All companies, containers and invoices are synthetic.
 
@@ -34,7 +33,8 @@ By default this uses an offline stand-in that is not a language model. For a rea
 `.env`, fill it in, and add `--env-file ../.env` after `uv run`. Leave `DATABASE_URL` out for `lfd.dev`.
 
 Any endpoint in the OpenAI format works, for example Google's. Its free tier allowed us only 20 requests a day for
-`gemini-4-hydrogen`, about two cases, so we test with the Flash-Lite models. On the free tier Google may use what is
+`gemini-4-hydrogen`, about two cases, so we test with the Flash-Lite models, which get 500 a day. The evaluation
+needs more than that on one day, so it saves each finished case and goes on where it stopped. On the free tier Google may use what is
 sent to improve its products, and its terms ask for the paid tier when an app serves people in the EEA, Switzerland or
 the United Kingdom.
 
@@ -49,6 +49,8 @@ agent, and the same cases through one single prompt with the same model. The pro
 at once, which the agent has to ask for one by one. Every case is on the `/results` page, mistakes included.
 
 <!-- results:start -->
+No complete run yet. The table appears here when all 40 cases are done.
+
 <!-- results:end -->
 
 What the numbers do not show: all cases are synthetic, and the people who wrote the generator also wrote the rule

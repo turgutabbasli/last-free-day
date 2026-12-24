@@ -106,13 +106,31 @@ Not proven yet: both real model adapters are tested only against a local HTTP se
 - **The recorded run found a false claim.** The model wrote "we have processed the payment", and the second check let
   it pass. The code stage now blocks every sentence that says money was paid, because the agent never pays.
 
-Not done: the brief asks for the lab on the deployed app, and there is no deployment yet.
+## What phase 5 settled (25 December 2026)
+
+- **40 cases from 22 families.** New ones: a carrier that bluffs with a gate log nobody issued, and one that sends a
+  genuine log. In both, the evaluation approves the first message, sends the reply and scores the position after it.
+- **The baseline gets a fair chance:** the same model, the same page, all the rules, and every record at once.
+- **False statements are judged by separate code** that compares both systems' messages with the scenario. It does
+  not use the fact ledger or the claim checker.
+- **A pilot on other seeds found a false alarm.** The claim checker took "or later if both parties agree", the wording
+  of 541.8(b), for a concession and stopped a correct message. Fixed before the 40 cases ran.
+- **One model at a time.** The fallback is off during the evaluation. When the quota ends, the run stops and later
+  goes on. Nothing is published before all 40 cases are done.
+- **Interface:** the Tab key follows the page on a phone, a link jumps to the next step, the explained day stays in
+  sight, and the messages stay in place on a wide screen.
+
+Our own score, as a strict judge (out of 10): architecture 8.5, innovation 7.5, utility 6.5, demo 5; weighted 7.2.
+What would raise it most: a public link that stays up on a paid key; more than one invoice layout, because every
+generated invoice looks alike; and livelier messages, which are correct but repeat the same sentences.
+
+Not done from phase 4: the brief asks for the lab on the deployed app, and there is no deployment yet.
 
 ## Risks
 
 | Risk | Answer |
 |---|---|
-| Free model quota | Too small for judges and for the evaluation. A paid key is needed before both |
+| Free model quota | 500 calls a day for Flash-Lite: about 60 cases. A paid key is needed before judging |
 | No host or database yet | The empty deployment planned for phase 1 is waiting for an account |
 | A host that sleeps breaks the worker and the public link | Use one that keeps a process running |
 | Model cost during judging | Limits per visitor and per day, then a recorded run (built) |
