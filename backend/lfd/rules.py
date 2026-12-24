@@ -26,7 +26,7 @@ from .domain import (
 
 ZERO = Decimal(0)
 # Without these nothing can be computed, so a doubtful reading goes to a person.
-CRITICAL_FIELDS = {"invoice_date", "lines", "total_due"}
+CRITICAL_FIELDS = {"biller_role", "invoice_date", "lines", "total_due"}
 
 TITLES = {
     "TERMINAL_CLOSED": "Billed while the terminal was closed",
@@ -305,4 +305,4 @@ def _day_ground(code: str, found: list[tuple[date, Decimal]], ev: Evidence) -> G
                         "is an argument about reasonableness, not an automatic win.")
     assert ev.terms is not None
     return Ground(code=code, kind=GroundKind.CONTRACT, title=TITLES[code], amount=amount, days=days,
-                  explanation=f"{TITLES[code]}: {listed}. Compared with contract {ev.terms.contract_number}.")
+                  explanation=f"Checked against contract {ev.terms.contract_number}.")

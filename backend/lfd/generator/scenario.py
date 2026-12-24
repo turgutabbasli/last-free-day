@@ -99,20 +99,23 @@ def records(*, tz: str, contract_number: str, free_days: int, tiers: list[tuple[
             excludes_holidays: bool = False, closures: dict[date, str] | None = None,
             holidays: dict[date, str] | None = None, messages: list[dict[str, Any]] | None = None,
             documents: dict[str, Any] | None = None) -> dict[str, Any]:
+    steps = "; ".join(f"from chargeable day {n}, USD {rate:.2f} per day" for n, rate in tiers)
+
+    def clause(section: str, topic: str, text: str) -> dict[str, str]:
+        return {"section": section, "topic": topic, "text": text}
+
     clauses = [
-        {"section": "4.1", "text": f"Free time is {free_days} calendar days. It starts on the day after the "
-                                   "container becomes available for pickup."},
-        {"section": "4.2", "text": "After free time, daily charges apply through and including the day of "
-                                   "gate-out: " + "; ".join(
-                                       f"from chargeable day {n}, USD {rate:.2f} per day" for n, rate in tiers)
-                                   + "."},
+        clause("4.1", "free_time", f"Free time is {free_days} calendar days. It starts on the day after the "
+                                   "container becomes available for pickup."),
+        clause("4.2", "rates", "After free time, daily charges apply through and including the day of gate-out: "
+                               f"{steps}."),
     ]
     if excludes_closures:
-        clauses.append({"section": "4.3", "text": "Days on which the terminal is closed for container pickup "
-                                                  "count neither as free time nor as chargeable days."})
+        clauses.append(clause("4.3", "closures", "Days on which the terminal is closed for container pickup count "
+                                                 "neither as free time nor as chargeable days."))
     if excludes_holidays:
-        clauses.append({"section": "4.4", "text": "Federal holidays count neither as free time nor as "
-                                                  "chargeable days."})
+        clauses.append(clause("4.4", "holidays", "Federal holidays count neither as free time nor as chargeable "
+                                                 "days."))
     return {
         "get_contract_clause": {
             "clauses": clauses,

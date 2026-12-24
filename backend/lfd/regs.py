@@ -84,7 +84,7 @@ REQUIRED_IMPORT_FIELDS: dict[str, tuple[str, str]] = {
     "no_fault_statement": ("541.6(e)(2)", "statement that the billing party did not cause the charges"),
 }
 
-_CITATION = re.compile(r"(?<![\d.])(54[0-9]\.\d{1,3})(?!\d)")
+_CITATION = re.compile(r"(?<![\d.,$])(54[0-9]\.\d{1,3})(?!\d)")
 
 
 def cited_sections(text: str) -> list[str]:

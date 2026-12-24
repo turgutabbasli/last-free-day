@@ -60,6 +60,17 @@ REPLY_REVIEW > CLOSED`
 - Without a model key the app can run on an offline stand-in. It is labelled as such and its results are never
   published as model results.
 
+## What phase 2 settled
+
+- **The model points, code reads.** The intake model returns segment numbers and quotes. Code parses the value from
+  the page, checks that it stands beside the right label, and marks it unknown when anything disagrees.
+- **Hidden text** (white or tiny) is logged and never shown to the model.
+- **An unknown kind of biller stops the case**, because it decides which 30-day limit applies.
+- **The checker fails closed.** A date, amount, number or identifier it cannot place blocks the message.
+- **PDFium is not thread safe.** The four-worker test found this. All callers share one lock.
+
+Not proven yet: both real model adapters are tested only against a local HTTP server.
+
 ## Risks
 
 | Risk | Answer |

@@ -1,0 +1,155 @@
+"""The claim checker. Nothing goes out unless every factual sentence stands on facts from the ledger.
+
+Stage one is code: citations, amounts, dates, numbers, identifiers and rules. It fails closed: a number it cannot
+place is a problem, even when a person would let it pass. Stage two asks a model whether each cited fact really
+supports its sentence.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+
+from pydantic import BaseModel
+
+from . import regs
+from .domain import Audit
+from .facts import Fact, show_money
+from .models.base import Call
+from .state import Draft
+
+MONTHS = "Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec"
+DATE = re.compile(rf"\b\d{{1,2}} (?:{MONTHS}) \d{{4}}\b")
+MONTH_WORD = re.compile(
+    rf"\b(?:{MONTHS})[a-z]*\.? \d|\d(?:st|nd|rd|th)?(?: of)? (?:{MONTHS})[a-z]*\b"
+    r"|\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b", re.I)
+MONEY = re.compile(r"(?:\$|USD ?)\d[\d,]*(?:\.\d+)?")
+RULE = re.compile(r"\b\d{3}\.\d{1,3}(?:\([a-z0-9]+\))*")
+IDENTIFIER = re.compile(r"\b(?=[A-Z0-9-]*\d)(?=[A-Z0-9-]*[A-Z])[A-Z0-9]+(?:-[A-Z0-9]+)*\b")
+NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
+NUMBER_WORD = re.compile(
+    r"\b(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half|double|percent)\b", re.I)
+CONCESSION = re.compile(r"\b(?:accept|accepts|accepted|agree|agrees|concede|will pay|owe|owed)\b", re.I)
+# Words that state something about the world. A sentence with one of them needs a source even without numbers.
+FACTUAL = re.compile(
+    r"\b(?:closed|billed|charged|invoice[ds]?|contract|terminal|container|available|pickup|missing|issued|late|rate|"
+    r"rule|regulation|violat\w+|breach\w*|illegal|vacated|promised|confirmed|agreed)\b", re.I)
+
+
+class Problem(BaseModel):
+    sentence: int  # 1-based; 0 for the message as a whole
+    text: str
+
+    def __str__(self) -> str:
+        return f"Sentence {self.sentence}: {self.text}" if self.sentence else self.text
+
+
+def _amount(text: str) -> str:
+    digits = text.lstrip("USD$ ").replace(",", "").rstrip(".")
+    whole, _, cents = digits.partition(".")
+    return f"{int(whole)}.{cents or '00'}"
+
+
+def check_code(draft: Draft, facts: dict[str, Fact], audit: Audit) -> list[Problem]:
+    problems: list[Problem] = []
+
+    def bad(n: int, text: str) -> None:
+        problems.append(Problem(sentence=n, text=text))
+
+    if not draft.sentences:
+        bad(0, "The message is empty.")
+    if re.search(r"\d", draft.subject):
+        subject_facts = [f for f in facts.values() if f.kind == "invoice"]
+        for token in IDENTIFIER.findall(draft.subject):
+            if not any(token in f.text for f in subject_facts):
+                bad(0, f"The subject names {token}, which is not in the ledger.")
+        if NUMBER.search(IDENTIFIER.sub("", draft.subject)):
+            bad(0, "The subject has a number that is not an invoice or container identifier.")
+
+    for n, sentence in enumerate(draft.sentences, 1):
+        text = sentence.text
+        cited = [facts[i] for i in sentence.facts if i in facts]
+        for i in sentence.facts:
+            if i not in facts:
+                bad(n, f"Fact {i} is not in the ledger.")
+        ground = " ".join(f.text for f in cited)
+
+        for section in regs.cited_sections(text):
+            if regs.section_status(section) != "in_force":
+                bad(n, f"46 CFR {section} is not in force and cannot support a claim.")
+        # Amounts go first: "$1,040.00" contains "040.00", which looks like a rule number.
+        rest = text
+        known_amounts = {_amount(m) for m in MONEY.findall(ground)}
+        for money in MONEY.findall(rest):
+            if _amount(money) not in known_amounts:
+                bad(n, f"The amount {money} is not in the cited facts.")
+        rest = MONEY.sub(" ", rest)
+        for cite in RULE.findall(rest):
+            if cite not in ground:
+                bad(n, f"Rule {cite} is not in the cited facts.")
+        rest = RULE.sub(" ", re.sub(r"\b46 CFR\b(?: part \d+)?", " ", rest))
+        for day in DATE.findall(rest):
+            if day not in DATE.findall(ground):
+                bad(n, f"The date {day} is not in the cited facts.")
+        rest = DATE.sub(" ", rest)
+        if MONTH_WORD.search(rest):
+            bad(n, "Write every date in full, as in 11 Nov 2026, without the weekday.")
+        for token in IDENTIFIER.findall(rest):
+            if token not in ground:
+                bad(n, f"The identifier {token} is not in the cited facts.")
+        rest = IDENTIFIER.sub(" ", rest)
+        ground_numbers = set(NUMBER.findall(DATE.sub(" ", MONEY.sub(" ", ground))))
+        for number in NUMBER.findall(rest):
+            if number not in ground_numbers:
+                bad(n, f"The number {number} is not in the cited facts.")
+        if NUMBER_WORD.search(rest):
+            bad(n, "Do not write numbers as words.")
+
+        if not cited and (NUMBER.search(text) or FACTUAL.search(text)):
+            bad(n, "This sentence states a fact but cites none.")
+        if CONCESSION.search(text):
+            # Giving money away is only allowed at the amount the rule engine computed.
+            for money in MONEY.findall(text):
+                if _amount(money) != f"{audit.accepted:.2f}" or "CALC.accepted" not in sentence.facts:
+                    bad(n, f"Only {show_money(audit.accepted)} may be accepted, citing CALC.accepted.")
+
+    if audit.contested and show_money(audit.contested) not in draft.body():
+        bad(0, f"The message must state the contested amount, {show_money(audit.contested)}.")
+    return problems
+
+
+class Verdict(BaseModel):
+    sentence: int
+    supported: bool
+    reason: str
+
+
+class Verdicts(BaseModel):
+    verdicts: list[Verdict]
+
+
+SUPPORT_SYSTEM = """You check a message before it is sent. For each numbered sentence, decide whether the facts cited
+beside it fully support what it says.
+
+Mark a sentence as not supported if it goes further than its facts in any way: a stronger wording, a cause, a motive, a
+promise, an admission, or a rule that the fact does not state. A sentence without facts is supported only if it states
+nothing about the case, such as thanks or a request. Give one verdict for each sentence, with a short reason."""
+
+
+def support_call(draft: Draft, facts: dict[str, Fact]) -> Call:
+    rows = [{"sentence": n, "text": s.text, "facts": [facts[i].text for i in s.facts if i in facts]}
+            for n, s in enumerate(draft.sentences, 1)]
+    return Call(task="support", system=SUPPORT_SYSTEM, schema=Verdicts, payload={"sentences": rows},
+                user=f"<sentences>\n{json.dumps(rows, indent=1, ensure_ascii=False)}\n</sentences>")
+
+
+def check_verdicts(draft: Draft, answer: Verdicts) -> list[Problem]:
+    by_number = {v.sentence: v for v in answer.verdicts}
+    problems = []
+    for n in range(1, len(draft.sentences) + 1):
+        verdict = by_number.get(n)
+        if verdict is None:
+            problems.append(Problem(sentence=n, text="The second check gave no verdict."))
+        elif not verdict.supported:
+            problems.append(Problem(sentence=n, text=f"Not supported by its facts: {verdict.reason}"))
+    return problems

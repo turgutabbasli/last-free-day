@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import random
+import threading
 from datetime import date
 from decimal import Decimal
 
@@ -19,6 +20,8 @@ from .scenario import Printed, Scenario
 W, H = letter
 INK, RULE, SOFT = HexColor("#1c2430"), HexColor("#9aa3ad"), HexColor("#5b6570")
 LEFT, RIGHT = 48, W - 48
+# PDFium crashes when two threads use it at once, so every caller in the process takes this lock.
+PDFIUM = threading.Lock()
 
 
 def fmt_date(d: date) -> str:
@@ -145,9 +148,10 @@ def _row(c: Canvas, y: float, columns: list[tuple[float, str]], values: list[str
 def _scan(data: bytes, seed: str) -> bytes:
     """Replaces the page with a slightly crooked, grainy picture of itself, so no text layer is left."""
     rng = random.Random(seed)
-    doc = pdfium.PdfDocument(data)
-    image = doc[0].render(scale=200 / 72).to_pil().convert("L")
-    doc.close()
+    with PDFIUM:
+        doc = pdfium.PdfDocument(data)
+        image = doc[0].render(scale=200 / 72).to_pil().convert("L")
+        doc.close()
     image = image.rotate(rng.uniform(-0.7, 0.7), expand=False, fillcolor=250, resample=Image.Resampling.BICUBIC)
     noise = Image.frombytes("L", image.size, rng.randbytes(image.width * image.height))
     image = Image.blend(image.filter(ImageFilter.GaussianBlur(0.5)), noise, 0.06)
