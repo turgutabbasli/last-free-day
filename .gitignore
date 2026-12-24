@@ -9,3 +9,4 @@ __pycache__/
 .pgdata/
 backend/lfd/static/
 frontend/dist/
+.eval/

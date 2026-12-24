@@ -42,6 +42,19 @@ Write the sample cases to a folder, with the answer key in `answer_key.json`:
 
     uv run python -m lfd.generator out --seeds 2
 
+## Results
+
+`make eval` (or `uv run --env-file ../.env python -m lfd.evaluate` in `backend`) runs 40 generated cases through the
+agent, and the same cases through one single prompt with the same model. The prompt gets the same page and all records
+at once, which the agent has to ask for one by one. Every case is on the `/results` page, mistakes included.
+
+<!-- results:start -->
+<!-- results:end -->
+
+What the numbers do not show: all cases are synthetic, and the people who wrote the generator also wrote the rule
+engine. False statements are found by code that compares amounts, dates, numbers, rules and common claims with the
+case; it can miss a subtle one. Each case ran once. Model time leaves out waiting for rate limits.
+
 ## Failure lab
 
 Four buttons on the first page each open a new case with one staged fault. Only the cause is staged. The recovery is

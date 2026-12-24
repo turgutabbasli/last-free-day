@@ -31,6 +31,7 @@ COOKIE = "lfd_visitor"
 CASES_PER_DAY = 30
 OPEN_CASES_PER_DAY = 2000  # for all visitors together, so that a script cannot fill the disk
 STREAM_SECONDS = 600
+RESULTS = Path(__file__).parent / "results.json"  # written by lfd.evaluate
 DIST = Path(os.environ.get("LFD_DIST") or Path(__file__).parents[2] / "frontend" / "dist")
 log = logging.getLogger("lfd.api")
 
@@ -173,6 +174,13 @@ def document(case_id: OwnCase, name: str, conn: Conn, as_image: bool = False) ->
     if as_image:
         return Response(_page(pdf), media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
     return Response(pdf, media_type="application/pdf")
+
+
+@app.get("/api/results")
+def results() -> FileResponse:
+    if not RESULTS.is_file():
+        raise HTTPException(404, "The evaluation has not been run yet.")
+    return FileResponse(RESULTS, media_type="application/json")
 
 
 @app.get("/api/recorded")

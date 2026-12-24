@@ -80,3 +80,8 @@ def test_second_check_must_cover_every_sentence():
 ])
 def test_a_promise_to_pay_the_accepted_amount_is_allowed(text):
     assert not any("Nothing has been paid" in p for p in problems(text, "CALC.accepted"))
+
+
+def test_the_words_of_the_rule_are_not_a_concession():
+    text = "We ask for a credit of $1,040.00 within 30 calendar days, or later if both parties agree."
+    assert not any("may be accepted" in p for p in problems(text, "CALC.contested", "REG.541.8(b)"))

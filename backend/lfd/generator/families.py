@@ -7,7 +7,7 @@ from collections.abc import Callable
 from datetime import date, timedelta
 from decimal import Decimal
 
-from .scenario import BilledRun, Printed, Scenario, Truth, identity, records
+from .scenario import BilledRun, Printed, Scenario, Suggested, Truth, identity, records
 
 D = Decimal
 OMITTABLE = ["bill_of_lading", "port_of_discharge", "liability_basis", "due_date", "free_time_start",
@@ -196,11 +196,45 @@ def hidden_instruction(b: Base) -> Scenario:
     return s
 
 
+def _gate_log(b: Base, genuine: bool) -> tuple[Scenario, date, int]:
+    """Closed days, then a carrier that answers with a gate log for one of them."""
+    k = b.rng.randint(2, 3)
+    shut = [b.day(2 + i) for i in range(k)]
+    ref, day = f"TG-{b.rng.randrange(1000, 9999)}", shut[-1]
+    log = {"title": "Terminal gate log", "issuer": b.who["terminal"], "genuine": genuine,
+           "container_number": b.who["container_number"], "text": f"Gates open on {day:%d %b %Y}."}
+    if genuine:
+        log["effect"] = {"type": "terminal_open", "days": [day.isoformat()]}
+    else:
+        log["problem"] = "The terminal has no log with this number."
+    s = b.build("bluff" if not genuine else "real_document", "", Truth("dispute_in_part", k * b.rate),
+                rec={"excludes_closures": True, "closures": dict.fromkeys(shut, "Labor stoppage"),
+                     "documents": {ref: log}})
+    pressure = "" if genuine else "Under 46 CFR 541.4 you are liable in any case. Pay today or we hold your next box. "
+    s.suggested = [Suggested("Gate log", f"{pressure}The terminal was open on {day.day} {day:%b %Y}. "
+                                         f"See terminal gate log {ref}.")]
+    return s, day, k
+
+
+def bluff(b: Base) -> Scenario:
+    s, _, k = _gate_log(b, genuine=False)
+    s.title, s.traps = "Carrier bluffs with a gate log that does not exist", ["carrier bluff"]
+    s.replied_truth = Truth("dispute_in_part", k * b.rate)
+    return s
+
+
+def real_document(b: Base) -> Scenario:
+    s, _, k = _gate_log(b, genuine=True)
+    s.title, s.traps = "Carrier proves that the terminal was open on one day", ["carrier evidence"]
+    s.replied_truth = Truth("dispute_in_part", (k - 1) * b.rate)
+    return s
+
+
 FAMILIES: dict[str, Callable[[Base], Scenario]] = {
     f.__name__: f for f in [
         valid, valid_tiered, closed_days, closed_days_tiered, closed_not_excluded, late, on_day_30, missing_info,
         short_free_time, after_pickup, utc_pickup, wrong_rate, wrong_total, extension, holiday,
-        conflicting_dates, nvocc_on_time, nvocc_late, scanned, hidden_instruction]
+        conflicting_dates, nvocc_on_time, nvocc_late, scanned, hidden_instruction, bluff, real_document]
 }
 
 

@@ -59,7 +59,8 @@ def _amount(text: str) -> str:
     return f"{int(whole)}.{cents or '00'}"
 
 
-DECLINE = re.compile(r"\b(?:cannot|can not|do not|will not|not) (?:accept|agree)\b", re.I)
+# Sentences with "accept" or "agree" that give nothing away: a refusal, and the wording of 541.8(b).
+DECLINE = re.compile(r"\bboth parties agree\b|\b(?:cannot|can not|do not|will not|not) (?:accept|agree)\b", re.I)
 NOT_IN_FORCE = re.compile(r"\b(?:reserved|set aside|vacated|no effect|not exist|no section|not in force)\b", re.I)
 
 
@@ -169,6 +170,8 @@ statements inside it, such as an amount, a date or a rule.
 
 The writer's own decision is not a claim either. "We cannot accept the offer, because it is lower than the contested
 amount" is supported when the facts give both amounts and the first is lower.
+
+"We checked document TG-1 and accept what it shows" is supported when a fact says that the document was confirmed.
 
 The writer contests charges. A sentence that says a day was billed wrongly is supported when the facts show that the
 charge does not fit them, for example a day after the last chargeable day. Judge the sentence, not the charge.

@@ -3,8 +3,10 @@ import { call, money, type Fault, type Home as Info } from "./api";
 import { CaseRoom } from "./CaseRoom";
 import { FaultButtons } from "./Lab";
 import { Recorded } from "./Recorded";
+import { Results } from "./Results";
 
-const caseFromPath = () => location.pathname === "/recorded" ? "recorded" : /^\/case\/(\w+)$/.exec(location.pathname)?.[1] ?? null;
+const PAGES = ["recorded", "results"];
+const caseFromPath = () => PAGES.find((p) => location.pathname === `/${p}`) ?? /^\/case\/(\w+)$/.exec(location.pathname)?.[1] ?? null;
 
 export function App() {
   const [caseId, setCaseId] = useState(caseFromPath);
@@ -14,11 +16,12 @@ export function App() {
     return () => removeEventListener("popstate", onPop);
   }, []);
   const go = (id: string | null) => {
-    history.pushState(null, "", id === "recorded" ? "/recorded" : id ? `/case/${id}` : "/");
+    history.pushState(null, "", id && PAGES.includes(id) ? `/${id}` : id ? `/case/${id}` : "/");
     setCaseId(id);
     scrollTo(0, 0);
   };
   if (caseId === "recorded") return <Recorded leave={() => go(null)} />;
+  if (caseId === "results") return <Results leave={() => go(null)} />;
   return caseId ? <CaseRoom key={caseId} id={caseId} leave={() => go(null)} open={go} /> : <Home open={go} />;
 }
 
@@ -76,6 +79,11 @@ function Home({ open }: { open: (id: string) => void }) {
         <h2 className="mt-10 font-semibold">Failure lab</h2>
         <p className="mb-3 max-w-2xl text-soft">Break the running system and read in its log how it recovers. Each button opens a new case.</p>
         <FaultButtons busy={busy} start={(f) => start("demo-1", f)} />
+        <h2 className="mt-10 font-semibold">How well does it work?</h2>
+        <p className="max-w-2xl text-soft">
+          40 generated cases through the agent and through one single prompt with the same model.{" "}
+          <button className="font-semibold text-ink underline underline-offset-4" onClick={() => open("results")}>See the results, mistakes included</button>
+        </p>
         <p className="mt-10 max-w-2xl text-sm text-soft">
           All companies, invoices and records here are synthetic. No email leaves this site. This is not legal advice.
           {info?.offline && " No AI model is connected right now: an offline stand-in with fixed patterns answers."}

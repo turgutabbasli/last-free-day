@@ -71,7 +71,6 @@ export function Room({ view, act, leave, children }: { view: CaseView; act: Act 
       <Header view={view} leave={leave} />
       {children}
       <main className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 room:grid-cols-[minmax(16rem,22rem)_minmax(0,2fr)_minmax(20rem,26rem)]">
-        <div className="order-5 min-w-0 room:order-1"><InvoiceSheet view={view} facts={picked} recorded={!act} /></div>
         <div className="contents min-w-0 grid-cols-[minmax(0,1fr)] gap-4 room:order-2 room:grid">
           <div className="order-1 min-w-0"><DayStrip view={view} /></div>
           <div className="order-3 min-w-0"><Grounds view={view} pick={setFacts} /></div>
@@ -80,6 +79,7 @@ export function Room({ view, act, leave, children }: { view: CaseView; act: Act 
         <div className="order-2 min-w-0 room:order-3">
           <Conversation view={view} act={act} picked={facts} pick={setFacts} />
         </div>
+        <div className="order-5 min-w-0 room:order-1"><InvoiceSheet view={view} facts={picked} recorded={!act} /></div>
       </main>
     </div>
   );

@@ -96,6 +96,7 @@ class Scenario:
     traps: list[str] = field(default_factory=list)
     corrected: Printed | None = None
     corrected_truth: Truth | None = None
+    replied_truth: Truth | None = None  # the right answer after the first suggested reply
     suggested: list[Suggested] = field(default_factory=list)
 
 
