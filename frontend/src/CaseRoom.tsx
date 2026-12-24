@@ -70,16 +70,15 @@ export function Room({ view, act, leave, children }: { view: CaseView; act: Act 
     <div className="mx-auto max-w-[110rem] px-3 pb-10 sm:px-5">
       <Header view={view} leave={leave} />
       {children}
-      <main className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 room:grid-cols-[minmax(16rem,22rem)_minmax(0,2fr)_minmax(20rem,26rem)]">
-        <div className="contents min-w-0 grid-cols-[minmax(0,1fr)] gap-4 room:order-2 room:grid">
-          <div className="order-1 min-w-0"><DayStrip view={view} /></div>
-          <div className="order-3 min-w-0"><Grounds view={view} pick={setFacts} /></div>
-          <div className="order-4 min-w-0"><Log view={view} /></div>
-        </div>
-        <div className="order-2 min-w-0 room:order-3">
+      {/* In reading order, so that the Tab key follows what a phone shows. Wide screens place the parts by column. */}
+      <main className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 room:grid-cols-[minmax(16rem,22rem)_minmax(0,2fr)_minmax(20rem,26rem)] room:grid-rows-[auto_auto_auto_1fr]">
+        <div className="min-w-0 room:col-start-2 room:row-start-1"><DayStrip view={view} /></div>
+        <div className="min-w-0 room:col-start-3 room:row-span-4 room:row-start-1 room:self-stretch">
           <Conversation view={view} act={act} picked={facts} pick={setFacts} />
         </div>
-        <div className="order-5 min-w-0 room:order-1"><InvoiceSheet view={view} facts={picked} recorded={!act} /></div>
+        <div className="min-w-0 room:col-start-2 room:row-start-2"><Grounds view={view} pick={setFacts} /></div>
+        <div className="min-w-0 room:col-start-2 room:row-start-3"><Log view={view} /></div>
+        <div className="min-w-0 room:col-start-1 room:row-span-4 room:row-start-1"><InvoiceSheet view={view} facts={picked} recorded={!act} /></div>
       </main>
     </div>
   );
@@ -94,7 +93,7 @@ function Header({ view, leave }: { view: CaseView; leave: () => void }) {
     <header className="sticky top-0 z-10 -mx-3 mb-4 border-b border-rule bg-desk px-3 py-3 sm:-mx-5 sm:px-5 max-room:static">
       <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3">
         <div className="min-w-0">
-          <button className="text-sm font-semibold underline underline-offset-4" onClick={leave}>Last Free Day</button>
+          <button className="py-1 text-sm font-semibold underline underline-offset-4" onClick={leave}>Last Free Day</button>
           <h1 className="text-xl leading-tight font-semibold">{view.title}</h1>
           <p className="text-sm text-soft">{view.importer} against {view.carrier}, {longDate(view.today)}</p>
         </div>

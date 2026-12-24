@@ -39,7 +39,7 @@ export function Results({ leave }: { leave: () => void }) {
   const shown = data?.cases.filter((c) => part === "all" || c.traps.length) ?? [];
   return (
     <main className="mx-auto max-w-5xl px-4 py-6 sm:px-8">
-      <button className="text-sm font-semibold underline underline-offset-4" onClick={leave}>Last Free Day</button>
+      <button className="py-1 text-sm font-semibold underline underline-offset-4" onClick={leave}>Last Free Day</button>
       <h1 className="mt-2 text-3xl font-semibold tracking-tight">Results</h1>
       {!data ? <p className="mt-4" role={error ? "alert" : "status"}>{error || "Loading the results"}</p> : (
         <>

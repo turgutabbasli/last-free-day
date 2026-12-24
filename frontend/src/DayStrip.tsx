@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { dayNumber, longDate, money, month, weekday, type CaseView, type DayStatus } from "./api";
 
 const NAMES: Record<DayStatus, string> = { free: "Free", correctly_charged: "Owed", contested: "Contested", unknown: "Not known" };
@@ -17,6 +17,11 @@ export function DayStrip({ view }: { view: CaseView }) {
   const moved = Object.keys(view.retired).filter((f) => f.startsWith("TRM.")).map((f) => f.slice(4)).at(-1);
   const day = days.find((d) => d.day === (open ?? moved)) ?? days.find((d) => d.status === "contested");
   const proof = day && view.retired[`TRM.${day.day}`];
+  const row = useRef<HTMLOListElement>(null);
+  useEffect(() => { // on a narrow screen the strip scrolls, and the explained day has to be in sight
+    const cell = row.current?.querySelector<HTMLElement>("[aria-pressed=true]")?.parentElement;
+    if (row.current && cell) row.current.scrollLeft = cell.offsetLeft - row.current.offsetLeft - (row.current.clientWidth - cell.clientWidth) / 2;
+  }, [day?.day]);
   const why = (code: string) => view.grounds.find((g) => g.code === code)?.title ?? OTHER_REASONS[code];
 
   if (!days.length) {
@@ -39,7 +44,7 @@ export function DayStrip({ view }: { view: CaseView }) {
           ))}
         </ul>
       </div>
-      <ol className="flex overflow-x-auto pb-1">
+      <ol ref={row} className="flex overflow-x-auto pb-1">
         {days.map((d, i) => (
           <li key={d.day} className="min-w-9 flex-1 sm:min-w-7">
             <p className="h-5 text-xs text-soft">{(i === 0 || dayNumber(d.day) === 1) && month(d.day)}</p>
