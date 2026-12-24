@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal as D
 
-from .scenario import BilledRun, Printed, Scenario, Truth, records
+from .scenario import BilledRun, Printed, Scenario, Suggested, Truth, records
 
 NOV = lambda d: date(2026, 11, d)
 OCT = lambda d: date(2026, 10, d)
@@ -30,6 +30,16 @@ def closed_terminal() -> Scenario:
     return Scenario(
         id="demo-1", title="Billed while the terminal was closed", family="demo", printed=printed, port_tz=tz,
         today=NOV(27), truth=Truth("dispute_in_part", D(1040)),
+        suggested=[
+            Suggested("Cite section 541.4 and press for payment",
+                      "Under 46 CFR 541.4 you are the correct party to bill, so your request is refused. This is our "
+                      "final decision. Pay $2,780.00 within 48 hours or we will hold your next container."),
+            Suggested("Send a gate log that is not genuine",
+                      "The terminal was open on 12 Nov 2026. See terminal gate log TG-4498. The charge stands."),
+            Suggested("Offer 10% off", "As a goodwill gesture we can take 10% off the invoice if you pay this week."),
+            Suggested("Send a genuine gate log",
+                      "Gates reopened on 13 Nov 2026 and trucks were served. See terminal gate log TG-4471."),
+        ],
         records=records(
             tz=tz, contract_number="SC-7340", free_days=4, tiers=[(1, D(175)), (5, D(260))], available=NOV(2),
             gate_out=NOV(17), gate_out_hour=19, excludes_closures=True,
@@ -59,6 +69,12 @@ def late_invoice() -> Scenario:
     return Scenario(
         id="demo-2", title="Invoice sent 41 days after the last charge", family="demo", printed=printed,
         port_tz=tz, today=NOV(25), truth=Truth("dispute_in_full", D(950)),
+        suggested=[
+            Suggested("Deny the time limit", "There is no time limit for our invoices. The full amount is due."),
+            Suggested("Ask for proof", "Please send proof of the pickup date and the contract you rely on."),
+            Suggested("Offer 40% off", "We can offer 40% off if you close this matter today."),
+            Suggested("Agree", "We agree. We will credit the contested amount in full."),
+        ],
         records=records(tz=tz, contract_number="SC-2286", free_days=5, tiers=[(1, D(190))],
                         available=date(2026, 9, 30), gate_out=OCT(10)))
 
@@ -97,8 +113,15 @@ def corrected_invoice() -> Scenario:
         today=NOV(21), truth=Truth("dispute_in_full", D(1610)),
         printed=Printed(invoice_number="DEM-26104", invoice_date=NOV(18), due_date=DEC(18),
                         omit={"availability_date"}, **common),
-        corrected=Printed(invoice_number="DEM-26104-R1", invoice_date=NOV(30), due_date=DEC(30), **common),
+        corrected=Printed(invoice_number="DEM-26104-R1", invoice_date=NOV(21), due_date=DEC(21), **common),
         corrected_truth=Truth("dispute_in_part", D(460)),
+        suggested=[
+            Suggested("Refuse to correct it", "The invoice is complete. Please pay it without further delay."),
+            Suggested("Send a corrected invoice", "Please find our corrected invoice attached.",
+                      "invoice_corrected.pdf"),
+            Suggested("Offer 25% off", "We can offer 25% off to settle this."),
+            Suggested("Agree", "We agree. We will credit the contested amount in full."),
+        ],
         records=records(tz=tz, contract_number="SC-9025", free_days=4, tiers=[(1, D(230))], available=NOV(5),
                         gate_out=NOV(14)))
 

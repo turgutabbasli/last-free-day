@@ -10,25 +10,41 @@ from typing import Any
 
 from psycopg.types.json import Jsonb
 
-from . import mail, store
+from . import mail, regs, store
 from .claims import Problem, check_code, check_verdicts, support_call
 from .config import Settings
 from .db import Conn
 from .domain import Audit, Decision
 from .evidence import evidence_call
-from .facts import audit_facts, invoice_facts, record_facts
+from .facts import (
+    APPROVAL_FACT,
+    Fact,
+    audit_facts,
+    change_fact,
+    document_fact,
+    invoice_facts,
+    offer_fact,
+    record_facts,
+    section_fact,
+    sent_fact,
+    show_money,
+)
 from .intake import confirm, intake_call
 from .models.base import Call, Misconfigured
 from .models.router import NeedsHuman, Paused, Router
-from .negotiator import draft_call
-from .reading import page_png, read
-from .records import apply_record
+from .negotiator import draft_call, follow_up_points, points, settlement_points
+from .reading import page_png, read, squeeze
+from .records import apply_record, retired_facts
+from .replies import carrier_call, document_refs, reply_call, work_out_offer
 from .rules import audit as run_audit
 from .sources import CaseSources, SourceDown, Sources
-from .state import Case, Draft, Status
+from .state import Case, Draft, Settlement, Status
 
 SENDER = "Last Free Day, for the importer"
 MAX_FAILURES = 3
+MAX_REPLY_CHARS = 2000
+REMIND_AFTER_DAYS = 10
+CORRECTED = "invoice_corrected.pdf"
 
 
 class NotAllowed(Exception):
@@ -54,7 +70,9 @@ class Agent:
             Status.GATHERING_EVIDENCE: self._gather,
             Status.DECIDED: self._prepare,
             Status.AWAITING_APPROVAL: self._deliver,
-            Status.SENT: self._wait,
+            Status.SENT: self._after_sending,
+            Status.WAITING_REPLY: self._simulated_carrier,
+            Status.REPLY_REVIEW: self._review_reply,
         }.get(case.status)
         if step is None:
             return
@@ -80,7 +98,11 @@ class Agent:
         store.append(conn, case, events, wake=not stop)
 
     def _read_invoice(self, conn: Conn, case: Case) -> None:
-        pdf = store.document(conn, case.id, "invoice.pdf")
+        events = self._invoice_events(conn, case, "invoice.pdf")
+        store.append(conn, case, [*events, ("status_changed", {"to": Status.EXTRACTED})], wake=True)
+
+    def _invoice_events(self, conn: Conn, case: Case, name: str) -> list[store.Event]:
+        pdf = store.document(conn, case.id, name)
         reading = read(pdf)
         answer = self._model(conn, case, intake_call(reading, [page_png(pdf)]))
         checked = confirm(answer, reading)
@@ -88,13 +110,13 @@ class Agent:
         events: list[store.Event] = []
         if reading.hidden:
             events.append(("hidden_text_found", {"text": reading.hidden}))
-        events += [
-            ("invoice_read", {
-                "document": "invoice.pdf", "version": version, "invoice": checked.invoice,
-                "problems": checked.problems, "ocr_pages": reading.ocr_pages,
-                "facts": invoice_facts(checked.invoice, checked.sources, f"INV{version}")}),
-            ("status_changed", {"to": Status.EXTRACTED})]
-        store.append(conn, case, events, wake=True)
+        if case.invoice and checked.invoice.container_number != case.invoice.container_number:
+            raise NeedsHuman("The new invoice is not clearly about the same container.")
+        events.append(("invoice_read", {
+            "document": name, "version": version, "invoice": checked.invoice,
+            "problems": checked.problems, "ocr_pages": reading.ocr_pages,
+            "facts": invoice_facts(checked.invoice, checked.sources, f"INV{version}")}))
+        return events
 
     def _audit(self, conn: Conn, case: Case) -> None:
         store.append(conn, case, [self._audited(case), ("status_changed", {"to": Status.AUDITED})], wake=True)
@@ -140,7 +162,9 @@ class Agent:
                                   self._audited(case, after)], wake=True)
 
     def _prepare(self, conn: Conn, case: Case) -> None:
-        """Writes and checks the message, then asks a person. A valid charge needs no message."""
+        """Writes and checks the message. It goes out by itself only inside the position a person approved."""
+        if self._deliver(conn, case):
+            return
         assert case.audit is not None
         audit = case.audit
         key = f"{case.id}:{case.messages_sent + 1}"
@@ -151,20 +175,57 @@ class Agent:
             return
         if case.invoice and case.invoice.unconfirmed & {"biller_role", "invoice_date", "lines", "total_due"}:
             raise NeedsHuman(audit.notes[0])
-        draft = self._checked_draft(conn, case, audit)
+
+        first = case.reply is None and case.nudge is None
+        if case.reply:
+            self._log(conn, case, "reply_weighed", self._weigh(case, audit))
+        offer = case.reply.offer if case.reply else None
+        if offer and offer.credit >= audit.contested and not case.declined_offer:
+            terms = Settlement(credit=offer.credit, pay=audit.billed - offer.credit)
+            draft = self._checked_draft(conn, case, audit, settlement_points(case), terms)
+            kind = "accept_offer"
+        else:
+            plan = points(audit, case.facts, f"INV{case.invoice_version}") if first else follow_up_points(case)
+            draft = self._checked_draft(conn, case, audit, plan)
+            kind = "send_message"
+        if kind == "send_message" and case.approved_contested == audit.contested:
+            payload = self._payload(draft)
+            with conn.transaction():
+                store.append(conn, case, [
+                    ("draft_checked", {"draft": draft}),
+                    ("inside_approved_position", {"contested": audit.contested, "key": key})], wake=True)
+                self._to_outbox(conn, case, key, payload)
+            return
         store.append(conn, case, [
             ("draft_checked", {"draft": draft}),
-            ("approval_requested", {"kind": "send_message", "contested": audit.contested, "key": key}),
+            ("approval_requested", {"kind": kind, "contested": audit.contested, "key": key}),
             to_person])
 
-    def _checked_draft(self, conn: Conn, case: Case, audit: Audit) -> Draft:
+    def _weigh(self, case: Case, audit: Audit) -> dict[str, Any]:
+        """What the carrier's message changed, in facts, for the answer and for the log."""
+        assert case.reply is not None and case.reply.reading is not None
+        before, reply = case.approved_contested, case.reply
+        facts: list[Fact] = [section_fact(s) for s in reply.sections]
+        if reply.reading.instruction_quote:
+            facts.append(APPROVAL_FACT)
+        moved = before is not None and before != audit.contested
+        if moved:
+            facts.append(change_fact(before, audit.contested))
+        if reply.offer:
+            facts.append(offer_fact(reply.offer.credit, audit.billed))
+        proof = [f"DOC.{ref}" for ref, ok in reply.checked.items() if ok]
+        if reply.invoice_read:
+            proof.append(f"INV{case.invoice_version}.invoice_number")
+        return {"facts": facts, "before": before, "after": audit.contested, "because": proof if moved else []}
+
+    def _checked_draft(self, conn: Conn, case: Case, audit: Audit, plan: list[dict],
+                       settlement: Settlement | None = None) -> Draft:
         problems: list[Problem] = []
         draft: Draft | None = None
         for attempt in (1, 2):
-            draft = self._model(conn, case, draft_call(
-                audit, case.facts, case.invoice_version, [str(p) for p in problems], draft))
+            draft = self._model(conn, case, draft_call(case, plan, [str(p) for p in problems], draft))
             stage = "code"
-            problems = check_code(draft, case.facts, audit)
+            problems = check_code(draft, case.facts, audit, settlement)
             if not problems:
                 stage = "model"
                 problems = check_verdicts(draft, self._model(conn, case, support_call(draft, case.facts)))
@@ -175,25 +236,97 @@ class Agent:
                 return draft
         raise NeedsHuman("The message still made unsupported claims after one repair.")
 
-    def _deliver(self, conn: Conn, case: Case) -> None:
-        """Sends what a person approved. The mailbox is another system, so sending and recording are two steps."""
+    def _deliver(self, conn: Conn, case: Case) -> bool:
+        """Sends what waits in the outbox. The mailbox is another system, so sending and recording are two steps."""
         row = conn.execute("select * from outbox where case_id = %s and recorded_at is null", [case.id]).fetchone()
         if row is None:
-            return  # still waiting for a person
+            return False
         message = row["payload"]
         fresh = mail.deliver(conn, row["idempotency_key"], case.id, SENDER, message["subject"], message["body"])
         self._after_delivery(case)
+        day = store.today(conn, case.id)
         with conn.transaction():
             conn.execute("update outbox set recorded_at = now() where idempotency_key = %s", [row["idempotency_key"]])
             store.append(conn, case, [
-                ("message_sent", {"key": row["idempotency_key"], "already_delivered": not fresh, **message}),
+                ("message_sent", {"key": row["idempotency_key"], "already_delivered": not fresh, **message,
+                                  "sent_on": day, "facts": [sent_fact(case.messages_sent + 1, day)]}),
                 ("status_changed", {"to": Status.SENT})], wake=True)
+        return True
+
+    def _payload(self, draft: Draft) -> dict[str, Any]:
+        return {"subject": draft.subject, "body": draft.body(), "sentences": draft.model_dump()["sentences"]}
+
+    def _to_outbox(self, conn: Conn, case: Case, key: str, payload: dict[str, Any]) -> None:
+        conn.execute("insert into outbox (idempotency_key, case_id, payload) values (%s, %s, %s)",
+                     [key, case.id, Jsonb(payload)])
 
     def _after_delivery(self, case: Case) -> None:
         """The moment between sending and recording. The failure lab and the tests crash the worker here."""
 
-    def _wait(self, conn: Conn, case: Case) -> None:
-        store.append(conn, case, [("status_changed", {"to": Status.WAITING_REPLY})])
+    def _after_sending(self, conn: Conn, case: Case) -> None:
+        if case.settlement:
+            terms = case.settlement
+            outcome = f"Settled: the carrier credits {show_money(terms.credit)} and {show_money(terms.pay)} is paid."
+            store.append(conn, case, [("closed", {"outcome": outcome}), ("status_changed", {"to": Status.CLOSED})])
+            return
+        with conn.transaction():
+            store.set_timer(conn, case, "reply_late", REMIND_AFTER_DAYS)
+            store.set_timer(conn, case, "resolve_late", regs.RESOLVE_MAX_DAYS + 1, once=True)
+            store.append(conn, case, [("status_changed", {"to": Status.WAITING_REPLY})], wake=case.auto_carrier)
+
+    def _simulated_carrier(self, conn: Conn, case: Case) -> None:
+        """Plays the other side when the visitor turned it on. It sees the messages, never the agent's facts."""
+        if not case.auto_carrier or case.replies >= self.settings.max_replies:
+            return
+        script = store.carrier_script(conn, case.id)
+        last = conn.execute("select body from mailbox where case_id = %s order by id desc limit 1", [case.id])
+        answer = self._model(conn, case, carrier_call(script, case.replies, last.fetchone()["body"]))
+        attached = [answer.attach] if answer.attach in {s["attach"] for s in script if s["attach"]} else []
+        self._file_reply(conn, case, answer.text[:MAX_REPLY_CHARS], attached, "simulated_carrier")
+
+    def _review_reply(self, conn: Conn, case: Case) -> None:
+        """One check per step: sort the message, verify each document, read a new invoice, then audit again."""
+        reply = case.reply
+        assert reply is not None and case.audit is not None and case.invoice is not None
+        if reply.reading is None:
+            reading = self._model(conn, case, reply_call(case))
+            trick = reading.instruction_quote
+            if trick and squeeze(trick) not in squeeze(reply.text):
+                reading = reading.model_copy(update={"instruction_quote": None})
+            own = {case.invoice.invoice_number or ""}
+            if case.evidence.terms:
+                own.add(case.evidence.terms.contract_number)
+            store.append(conn, case, [("reply_classified", {
+                "reading": reading, "documents": document_refs(reply.text, own)[:3],
+                "sections": regs.cited_sections(reply.text)[:3],
+                "offer": work_out_offer(reading, reply.text, case.audit.billed, case.audit.contested),
+            })], wake=True)
+            return
+        waiting = [ref for ref in reply.documents if ref not in reply.checked]
+        if waiting:
+            store.append(conn, case, [self._check_document(conn, case, waiting[0])], wake=True)
+            return
+        if CORRECTED in reply.attachments and not reply.invoice_read:
+            store.append(conn, case, self._invoice_events(conn, case, CORRECTED), wake=True)
+            return
+        audited = self._audited(case)
+        to = Status.GATHERING_EVIDENCE if audited[1]["audit"].open_questions else Status.DECIDED
+        store.append(conn, case, [audited, ("status_changed", {"to": to})], wake=True)
+
+    def _check_document(self, conn: Conn, case: Case, ref: str) -> store.Event:
+        """A document counts only when its issuer confirms it and it is about this container."""
+        try:
+            record = self.sources.fetch(conn, case.id, "documents").get(ref)
+        except SourceDown:
+            record = {"text": "", "problem": "The terminal did not answer our check."}
+        verified = bool(record and record.get("genuine") and case.invoice
+                        and record["container_number"] == case.invoice.container_number)
+        if record and not verified and "problem" not in record:
+            record = {**record, "problem": "It is about another container."}
+        effect = record["effect"] if record and verified else None
+        return "document_checked", {
+            "ref": ref, "verified": verified, "effect": effect, "retires": retired_facts(effect) if effect else [],
+            "facts": [document_fact(ref, record, verified)]}
 
     # Steps taken by a person
 
@@ -202,20 +335,66 @@ class Agent:
         if case.status != Status.AWAITING_APPROVAL or case.approval is None:
             raise NotAllowed("There is nothing to approve in this case.")
         wanted = case.approval
-        events: list[store.Event] = [("approved", {"kind": wanted.kind, "contested": wanted.contested,
-                                                   "key": wanted.key, "by": "visitor"})]
+        settlement = None
+        if wanted.kind == "accept_offer":
+            assert case.reply is not None and case.reply.offer is not None and case.audit is not None
+            credit = case.reply.offer.credit
+            settlement = Settlement(credit=credit, pay=case.audit.billed - credit)
+        events: list[store.Event] = [("approved", {
+            "kind": wanted.kind, "contested": wanted.contested, "key": wanted.key, "by": "visitor",
+            "settlement": settlement})]
         if wanted.kind == "pay":
             events += [("closed", {"outcome": "Payment advised: the charge is correct."}),
                        ("status_changed", {"to": Status.CLOSED})]
             store.append(conn, case, events)
             return
         assert case.draft is not None
-        payload = {"subject": case.draft.subject, "body": case.draft.body(),
-                   "sentences": case.draft.model_dump()["sentences"]}
+        payload = self._payload(case.draft)
         with conn.transaction():
             store.append(conn, case, events, wake=True)
-            conn.execute("insert into outbox (idempotency_key, case_id, payload) values (%s, %s, %s)",
-                         [wanted.key, case.id, Jsonb(payload)])
+            self._to_outbox(conn, case, wanted.key, payload)
+
+    def decline_offer(self, conn: Conn, case_id: str) -> None:
+        case = store.load(conn, case_id)
+        if case.approval is None or case.approval.kind != "accept_offer":
+            raise NotAllowed("There is no offer to decline.")
+        store.append(conn, case, [("offer_declined", {"by": "visitor"}),
+                                  ("status_changed", {"to": Status.DECIDED})], wake=True)
+
+    def receive_reply(self, conn: Conn, case_id: str, text: str, attachments: list[str] | None = None) -> None:
+        """A carrier message typed by the visitor. It enters the case as data."""
+        case = store.load(conn, case_id)
+        if case.status != Status.WAITING_REPLY or case.hold:
+            raise NotAllowed("The agent is not waiting for a carrier message right now.")
+        if case.replies >= self.settings.max_replies:
+            raise NotAllowed("This demo case has reached its message limit. Start a new one.")
+        text = text.strip()
+        if not text or len(text) > MAX_REPLY_CHARS:
+            raise NotAllowed(f"A message needs 1 to {MAX_REPLY_CHARS} characters.")
+        known = {s["attach"] for s in store.carrier_script(conn, case_id) if s["attach"]}
+        if set(attachments or []) - known:
+            raise NotAllowed("This case has no such attachment.")
+        self._file_reply(conn, case, text, attachments or [], "visitor")
+
+    def _file_reply(self, conn: Conn, case: Case, text: str, attachments: list[str], by: str) -> None:
+        store.append(conn, case, [
+            ("reply_received", {"text": text, "attachments": attachments, "by": by,
+                                "received_on": store.today(conn, case.id)}),
+            ("status_changed", {"to": Status.REPLY_REVIEW})], wake=True)
+
+    def set_auto_carrier(self, conn: Conn, case_id: str, on: bool) -> None:
+        store.append(conn, store.load(conn, case_id), [("auto_carrier_set", {"on": on})], wake=on)
+
+    def skip_ahead(self, conn: Conn, case_id: str) -> None:
+        """Moves the case clock to the next deadline, where the worker finds it."""
+        case = store.load(conn, case_id)
+        timer = store.next_timer(conn, case)
+        if case.status != Status.WAITING_REPLY or timer is None:
+            raise NotAllowed("No deadline is running.")
+        days = max((timer["due_on"] - store.today(conn, case_id)).days, 0)
+        with conn.transaction():
+            conn.execute("update cases set clock_days = clock_days + %s where id = %s", [days, case_id])
+            store.append(conn, case, [("clock_skipped", {"days": days, "to": timer["due_on"]})])
 
     def resume(self, conn: Conn, case_id: str) -> None:
         case = store.load(conn, case_id)

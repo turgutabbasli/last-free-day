@@ -26,9 +26,13 @@ def test_no_position_ever_cites_541_4():
 
 
 def test_541_4_appears_only_in_the_regulation_table():
+    """The one other place is a false claim put in the carrier's mouth, which the agent has to answer."""
     root = Path(regs.__file__).parent
     users = {p.name for p in root.rglob("*.py") if re.search(r"541\.4(?!\d)", p.read_text(encoding="utf-8"))}
-    assert users == {"regs.py"}
+    assert users == {"regs.py", "demo.py"}
+    demo = (root / "generator" / "demo.py").read_text(encoding="utf-8")
+    said = [s.text for case in demo_cases() for s in case.suggested]
+    assert demo.count("541.4") == 2 and sum(t.count("541.4") for t in said) == 1  # the text and its button label
 
 
 @pytest.mark.parametrize(("text", "found"), [

@@ -11,7 +11,7 @@ import time
 
 import psycopg
 
-from . import config, db
+from . import config, db, store
 from .agent import Agent
 from .store import Conflict
 
@@ -57,10 +57,14 @@ class Worker:
             log.exception("step failed for case %s", case_id)
             self.agent.record_failure(self.work, case_id, error)
 
+    def fire_timers(self) -> int:
+        """The deadline check. Any worker may run it: a timer is claimed by one update."""
+        return store.fire_due_timers(self.work)
+
     def drain(self, limit: int = 200) -> int:
         """Runs until nothing is ready. For tests and scripts."""
         for n in range(limit):
-            if not self.run_one():
+            if not self.run_one() and not self.fire_timers():
                 return n
         raise RuntimeError("the queue does not empty")
 
@@ -71,9 +75,13 @@ def main() -> None:
     db.init(settings.database_url)
     worker = Worker(settings.database_url, Agent(settings))
     log.info("worker ready")
+    last_check = 0.0
     while True:
+        if time.monotonic() - last_check > 2:
+            worker.fire_timers()
+            last_check = time.monotonic()
         if not worker.run_one():
-            time.sleep(0.4)
+            time.sleep(0.3)
 
 
 if __name__ == "__main__":

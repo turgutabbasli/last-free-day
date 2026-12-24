@@ -20,6 +20,7 @@ class Settings:
     total_daily_usd: Decimal = Decimal("10")
     case_usd: Decimal = Decimal("0.50")
     max_evidence_steps: int = 8
+    max_replies: int = 12
 
 
 def load() -> Settings:

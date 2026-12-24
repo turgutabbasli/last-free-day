@@ -71,6 +71,19 @@ REPLY_REVIEW > CLOSED`
 
 Not proven yet: both real model adapters are tested only against a local HTTP server.
 
+## What phase 3 settled
+
+- **A carrier message is data.** The model only sorts it. Code works out the offer in dollars from words that are
+  really in the message, finds document numbers and rule numbers, and looks each one up.
+- **Only verified evidence moves the position.** A document counts when its issuer confirms it and it is about this
+  container. The rule engine then runs again, and the log names the document that caused the change.
+- **What goes out without asking:** answers that keep the approved contested amount. Any change of that amount, and
+  any offer worth accepting, waits for a person. An offer below the contested amount is declined automatically.
+- **Two clocks run after a message:** a reminder after 10 days without an answer, and the 30 days of 541.8(b) counted
+  from our first message. The reminder is void once the carrier answers. "Stay silent" moves the case clock ahead.
+- **The simulated carrier** follows the prepared messages of the case and then agrees. It is labelled in the
+  interface and never sees the agent's facts.
+
 ## Risks
 
 | Risk | Answer |

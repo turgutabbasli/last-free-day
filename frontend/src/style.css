@@ -1,0 +1,53 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Archivo Variable", "Arial Narrow", Arial, sans-serif;
+  --color-desk: #efe9da;
+  --color-paper: #fbf8f0;
+  --color-ink: #20241f;
+  --color-soft: #5f6055;
+  --color-rule: #cfc7b1;
+  --color-stamp: #b0301c;
+  --breakpoint-room: 72rem;
+}
+
+@layer base {
+  html { background: var(--color-desk); color: var(--color-ink); }
+  body { font-variant-numeric: tabular-nums; font-size: 0.9375rem; line-height: 1.5; }
+  button { cursor: pointer; }
+  button:disabled { cursor: not-allowed; opacity: 0.55; }
+  :focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
+  h1, h2, h3 { text-wrap: balance; }
+}
+
+@utility narrow { font-stretch: 80%; }
+@utility sheet { background: var(--color-paper); border: 1px solid var(--color-rule); }
+@utility btn {
+  padding: 0.5rem 0.9rem; border: 1.5px solid var(--color-ink); font-weight: 600; min-height: 2.75rem;
+  background: var(--color-paper); text-align: left;
+  &:hover:not(:disabled) { background: var(--color-ink); color: var(--color-paper); }
+}
+@utility btn-main {
+  background: var(--color-stamp); border-color: var(--color-stamp); color: var(--color-paper);
+  &:hover:not(:disabled) { background: #8f2413; border-color: #8f2413; }
+}
+@utility stamp {
+  display: inline-block; border: 2px solid currentColor; padding: 0.05rem 0.45rem; font-weight: 700;
+  font-stretch: 78%; font-size: 0.8125rem; line-height: 1.35; white-space: nowrap;
+}
+
+/* Each kind of day has its own fill, so the strip also reads without colour. Plain classes: the names are built at run time. */
+.day-contested {
+  color: var(--color-stamp);
+  background: repeating-linear-gradient(135deg, rgb(176 48 28 / 0.2) 0 4px, transparent 4px 9px), var(--color-paper);
+}
+.day-contested .billed { text-decoration: line-through 1px; }
+.day-correctly_charged { background: var(--color-ink); color: var(--color-paper); }
+.day-free { background: var(--color-paper); color: var(--color-soft); }
+.day-unknown {
+  background: radial-gradient(var(--color-rule) 1.5px, transparent 1.6px) 0 0 / 7px 7px, var(--color-paper);
+}
+
+.arrive { animation: arrive 260ms ease-out; }
+@keyframes arrive { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) { .arrive { animation: none; } }

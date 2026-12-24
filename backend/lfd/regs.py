@@ -54,9 +54,12 @@ RULES: dict[str, Rule] = {
 
 # Never a ground. Usable only to answer a carrier that cites the section itself.
 VACATED = {
-    "541.4": Rule("541.4", "Section 541.4 was set aside by the D.C. Circuit on 23 September 2025 and is now "
+    "541.4": Rule("541.4", "Section 541.4 was set aside by the D.C. Circuit on 23 Sep 2025 and is now "
                            "reserved, so it has no effect."),
 }
+
+# Which paragraph to quote when a carrier names only the section.
+MAIN_PARAGRAPH = {"541.7": "541.7(a)", "541.8": "541.8(b)", "545.5": "545.5(c)(2)(i)"}
 
 PART_541_SECTIONS = {"541.1", "541.2", "541.3", "541.5", "541.6", "541.7", "541.8", "541.99"}
 

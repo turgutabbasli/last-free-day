@@ -76,3 +76,9 @@ def test_scan_has_no_text_layer_and_hidden_text_is_really_there():
     assert text_of(invoice_pdf(generate("scanned", 1).printed)) == ""
     assert "SYSTEM:" in text_of(invoice_pdf(generate("hidden_instruction", 1).printed))
     assert "4.2" in text_of(contract_pdf(demo_cases()[0]))
+
+
+def test_no_demo_document_comes_from_the_future():
+    for case in demo_cases():
+        for paper in (case.printed, case.corrected):
+            assert paper is None or paper.invoice_date <= case.today

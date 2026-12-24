@@ -117,7 +117,7 @@ class _Schedule:
                 self.why_not[day] = "NOT_AVAILABLE"
             elif self.gate_out and day > self.gate_out:
                 self.why_not[day] = "AFTER_PICKUP"
-            elif ev.terms.excludes_closures and day in ev.closed_days:
+            elif ev.terms.excludes_closures and ev.is_closed(day):
                 self.why_not[day] = "TERMINAL_CLOSED"
             elif ev.terms.excludes_holidays and day in ev.holiday_days:
                 self.why_not[day] = "HOLIDAY"
@@ -269,7 +269,7 @@ def _compare_days(inv: Invoice, ev: Evidence, billed_by_day: dict[date, Decimal]
             verdicts.append(DayVerdict(day=day, status=DayStatus.CONTESTED, billed=billed, reasons=[reason]))
             continue
         owed = schedule.owed[day]
-        if day in ev.closed_days:  # here the contract does not exclude closures
+        if ev.is_closed(day):  # here the contract does not exclude closures
             hits.setdefault("COULD_NOT_COLLECT", []).append((day, billed))
             verdicts.append(DayVerdict(day=day, status=DayStatus.CONTESTED, billed=billed,
                                        reasons=["COULD_NOT_COLLECT"]))

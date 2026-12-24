@@ -46,3 +46,18 @@ def evidence_from_records(records: dict[str, Any], port_tz: str, down: set[str] 
     for tool in TOOL_FIELDS:
         ev = apply_record(ev, tool, None if tool in down else records[tool])
     return ev
+
+
+def apply_document(ev: Evidence, ref: str, effect: dict[str, Any]) -> Evidence:
+    """Evidence after a verified document from the carrier."""
+    if effect["type"] == "terminal_open":
+        opened = {date.fromisoformat(d): ref for d in effect["days"]}
+        return ev.model_copy(update={"reopened_days": {**ev.reopened_days, **opened}})
+    if effect["type"] == "gate_out":
+        return ev.model_copy(update={"gate_out_at": datetime.fromisoformat(effect["at"])})
+    raise ValueError(f"unknown document effect {effect['type']}")
+
+
+def retired_facts(effect: dict[str, Any]) -> list[str]:
+    """Facts that a verified document replaces."""
+    return [f"TRM.{d}" for d in effect["days"]] if effect["type"] == "terminal_open" else ["EVT.gate_out"]

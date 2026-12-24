@@ -75,6 +75,15 @@ class Truth:
 
 
 @dataclass
+class Suggested:
+    """A prepared carrier message. The visitor can send it with one click."""
+
+    label: str
+    text: str
+    attach: str | None = None
+
+
+@dataclass
 class Scenario:
     id: str
     title: str
@@ -87,6 +96,7 @@ class Scenario:
     traps: list[str] = field(default_factory=list)
     corrected: Printed | None = None
     corrected_truth: Truth | None = None
+    suggested: list[Suggested] = field(default_factory=list)
 
 
 def utc_stamp(day: date, hour: int, tz: str) -> str:

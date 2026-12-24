@@ -16,7 +16,7 @@ from . import regs
 from .domain import Audit
 from .facts import Fact, show_money
 from .models.base import Call
-from .state import Draft
+from .state import Draft, Settlement
 
 MONTHS = "Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec"
 DATE = re.compile(rf"\b\d{{1,2}} (?:{MONTHS}) \d{{4}}\b")
@@ -28,7 +28,7 @@ RULE = re.compile(r"\b\d{3}\.\d{1,3}(?:\([a-z0-9]+\))*")
 IDENTIFIER = re.compile(r"\b(?=[A-Z0-9-]*\d)(?=[A-Z0-9-]*[A-Z])[A-Z0-9]+(?:-[A-Z0-9]+)*\b")
 NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
 NUMBER_WORD = re.compile(
-    r"\b(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half|double|percent)\b", re.I)
+    r"\b(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half|double)\b", re.I)
 CONCESSION = re.compile(r"\b(?:accept|accepts|accepted|agree|agrees|concede|will pay|owe|owed)\b", re.I)
 # Words that state something about the world. A sentence with one of them needs a source even without numbers.
 FACTUAL = re.compile(
@@ -50,7 +50,12 @@ def _amount(text: str) -> str:
     return f"{int(whole)}.{cents or '00'}"
 
 
-def check_code(draft: Draft, facts: dict[str, Fact], audit: Audit) -> list[Problem]:
+DECLINE = re.compile(r"\b(?:cannot|can not|do not|will not|not) (?:accept|agree)\b", re.I)
+NOT_IN_FORCE = re.compile(r"\b(?:reserved|set aside|vacated|no effect|not exist|no section|not in force)\b", re.I)
+
+
+def check_code(draft: Draft, facts: dict[str, Fact], audit: Audit, settlement: Settlement | None = None
+               ) -> list[Problem]:
     problems: list[Problem] = []
 
     def bad(n: int, text: str) -> None:
@@ -75,7 +80,8 @@ def check_code(draft: Draft, facts: dict[str, Fact], audit: Audit) -> list[Probl
         ground = " ".join(f.text for f in cited)
 
         for section in regs.cited_sections(text):
-            if regs.section_status(section) != "in_force":
+            if regs.section_status(section) != "in_force" and not (
+                    f"REG.{section}" in sentence.facts and section in ground and NOT_IN_FORCE.search(text)):
                 bad(n, f"46 CFR {section} is not in force and cannot support a claim.")
         # Amounts go first: "$1,040.00" contains "040.00", which looks like a rule number.
         rest = text
@@ -107,13 +113,19 @@ def check_code(draft: Draft, facts: dict[str, Fact], audit: Audit) -> list[Probl
 
         if not cited and (NUMBER.search(text) or FACTUAL.search(text)):
             bad(n, "This sentence states a fact but cites none.")
-        if CONCESSION.search(text):
-            # Giving money away is only allowed at the amount the rule engine computed.
+        if CONCESSION.search(DECLINE.sub(" ", text)):
+            # Giving money away is only allowed at the amount the rule engine computed or a person approves.
+            allowed = {f"{audit.accepted:.2f}"} if "CALC.accepted" in sentence.facts else set()
+            if settlement and "CALC.offer" in sentence.facts:
+                allowed |= {f"{settlement.credit:.2f}", f"{settlement.pay:.2f}"}
             for money in MONEY.findall(text):
-                if _amount(money) != f"{audit.accepted:.2f}" or "CALC.accepted" not in sentence.facts:
+                if _amount(money) not in allowed:
                     bad(n, f"Only {show_money(audit.accepted)} may be accepted, citing CALC.accepted.")
 
-    if audit.contested and show_money(audit.contested) not in draft.body():
+    if settlement:
+        if show_money(settlement.credit) not in draft.body():
+            bad(0, f"The message must state the agreed credit, {show_money(settlement.credit)}.")
+    elif audit.contested and show_money(audit.contested) not in draft.body():
         bad(0, f"The message must state the contested amount, {show_money(audit.contested)}.")
     return problems
 

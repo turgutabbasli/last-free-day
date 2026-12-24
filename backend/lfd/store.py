@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import secrets
 from collections.abc import Sequence
+from dataclasses import asdict
+from datetime import date, timedelta
 from typing import Any
 
 from psycopg.types.json import Jsonb
@@ -12,7 +14,7 @@ from pydantic_core import to_jsonable_python
 from .db import Conn
 from .generator.pdf import contract_pdf, invoice_pdf
 from .generator.scenario import Scenario
-from .state import Case, apply, fold
+from .state import Case, Status, apply, fold
 
 Event = tuple[str, dict[str, Any]]
 
@@ -58,8 +60,10 @@ def create_case(conn: Conn, visitor: str, scenario: Scenario, *, start: bool = T
     case_id = secrets.token_hex(6)
     with conn.transaction():
         conn.execute(
-            "insert into cases (id, visitor_id, scenario_id, title, port_tz, opened_on) values (%s,%s,%s,%s,%s,%s)",
-            [case_id, visitor, scenario.id, scenario.title, scenario.port_tz, scenario.today])
+            """insert into cases (id, visitor_id, scenario_id, title, port_tz, opened_on, carrier_script)
+               values (%s, %s, %s, %s, %s, %s, %s)""",
+            [case_id, visitor, scenario.id, scenario.title, scenario.port_tz, scenario.today,
+             Jsonb([asdict(s) for s in scenario.suggested])])
         docs = {"invoice.pdf": invoice_pdf(scenario.printed), "contract.pdf": contract_pdf(scenario)}
         if scenario.corrected:
             docs["invoice_corrected.pdf"] = invoice_pdf(scenario.corrected)
@@ -80,3 +84,54 @@ def document(conn: Conn, case_id: str, name: str) -> bytes:
     if row is None:
         raise KeyError(name)
     return bytes(row["body"])
+
+
+# The case clock: the day the case opened, plus real days since, plus days skipped by the visitor.
+TODAY = "(c.opened_on + c.clock_days + (current_date - c.created_at::date))"
+
+
+def today(conn: Conn, case_id: str) -> date:
+    return conn.execute(f"select {TODAY} as day from cases c where id = %s", [case_id]).fetchone()["day"]
+
+
+def carrier_script(conn: Conn, case_id: str) -> list[dict[str, Any]]:
+    return conn.execute("select carrier_script from cases where id = %s", [case_id]).fetchone()["carrier_script"]
+
+
+def set_timer(conn: Conn, case: Case, kind: str, days: int, *, once: bool = False) -> None:
+    """Sets an alarm on the case clock. Setting the same one again changes nothing."""
+    conn.execute(
+        """insert into timers (case_id, kind, after_reply, due_on) values (%s, %s, %s, %s)
+           on conflict (case_id, kind, after_reply) do nothing""",
+        [case.id, kind, 0 if once else case.replies, today(conn, case.id) + timedelta(days)])
+
+
+def next_timer(conn: Conn, case: Case) -> dict[str, Any] | None:
+    return conn.execute(
+        """select kind, due_on from timers where case_id = %s and fired_at is null
+           and (kind = 'resolve_late' or after_reply = %s) order by due_on limit 1""",
+        [case.id, case.replies]).fetchone()
+
+
+def fire_due_timers(conn: Conn) -> int:
+    """Wakes every case whose alarm is due. An alarm waits while the case is busy with something else."""
+    due = conn.execute(
+        f"""select t.id, t.case_id, t.kind, t.after_reply, t.due_on from timers t join cases c on c.id = t.case_id
+            where t.fired_at is null and t.due_on <= {TODAY} order by t.due_on, t.id""").fetchall()
+    fired = 0
+    for t in due:
+        case = load(conn, t["case_id"])
+        void = case.status == Status.CLOSED or (t["kind"] == "reply_late" and t["after_reply"] != case.replies)
+        if not void and (case.status != Status.WAITING_REPLY or case.hold):
+            continue
+        try:
+            with conn.transaction():
+                claimed = conn.execute(
+                    "update timers set fired_at = now() where id = %s and fired_at is null returning id", [t["id"]])
+                if claimed.fetchone() and not void:
+                    append(conn, case, [("timer_fired", {"kind": t["kind"], "due_on": t["due_on"]}),
+                                        ("status_changed", {"to": Status.DECIDED})], wake=True)
+                    fired += 1
+        except Conflict:
+            continue  # the case moved on; the alarm is still set and is looked at again
+    return fired

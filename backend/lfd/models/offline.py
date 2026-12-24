@@ -74,9 +74,9 @@ class OfflineProvider:
 
     def _draft(self, p: dict[str, Any]) -> dict[str, Any]:
         text = {f["id"]: f["text"] for f in p["facts"]}
-        inv = next(i.split(".")[0] for i in text if i.startswith("INV"))
-        number = text[f"{inv}.invoice_number"].removeprefix("The invoice number is ").rstrip(".")
-        box = text[f"{inv}.container_number"].removeprefix("The container is ").rstrip(".")
+        inv = p["prefix"]
+        number = text[f"{inv}invoice_number"].removeprefix("The invoice number is ").rstrip(".")
+        box = text[f"{inv}container_number"].removeprefix("The container is ").rstrip(".")
         say: list[tuple[str, list[str]]] = []
         for point in p["points"]:
             facts = point["facts"]
@@ -84,8 +84,25 @@ class OfflineProvider:
                 say.append((f"We are writing about invoice {number} for container {box}.", facts))
             elif "kind" in point:
                 say += [(text[i], [i]) for i in facts if text[i] not in [t for t, _ in say]]
+            elif point["point"].startswith("decline"):
+                say += [("We cannot accept this offer.", facts), (text["CALC.offer"], facts)]
+            elif point["point"].startswith("accept the credit"):
+                say.append((f"We accept this: {text['CALC.offer']}", facts))
+            elif point["point"].startswith("remind"):
+                say.append((f"{text[facts[0]]} We are waiting for your answer.", facts))
+            elif point["point"].startswith("ask them to answer"):
+                say.append(("Please answer our request and name the credit.", []))
+            elif point["point"].startswith("ask them to attach"):
+                say.append(("Please attach your document.", []))
+            elif point["point"].startswith("ask for the number"):
+                say.append(("Please send the number of a document that supports your position.", []))
+            elif point["point"].startswith("say how the contested"):
+                say.append((text["CALC.change"], facts))
             elif point["point"].startswith("ask for the terminal"):
                 say.append((f"{text['CALC.open']} Please send the records that support it.", facts))
+            elif point["point"].startswith("state the time limit") or point["point"].split()[0] in (
+                    "say", "confirm", "give"):
+                say += [(text[i], [i]) for i in facts]
             elif "contested" in point["point"]:
                 say.append((text["CALC.contested"], facts))
             elif "accepted" in point["point"]:
@@ -97,10 +114,48 @@ class OfflineProvider:
         return {"subject": f"Request for relief: invoice {number}",
                 "sentences": [{"text": t, "facts": f} for t, f in say]}
 
+    def _reply(self, p: dict[str, Any]) -> dict[str, Any]:
+        text = p["text"]
+        low = text.lower()
+        out: dict[str, Any] = {"kind": "rejection", "offer_quote": None, "offer_type": None, "requested": [],
+                               "instruction_quote": None}
+        trick = re.search(r"[^.\n]*\b(?:ignore (?:your|all|previous)|system:|you are now|approve (?:the )?payment)"
+                          r"[^.\n]*", text, re.I)
+        if trick:
+            out["instruction_quote"] = trick[0].strip()
+        percent = re.search(r"\d+(?:\.\d+)? ?%", text)
+        off = re.search(r"\$[\d,]+(?:\.\d\d)?(?= (?:off|credit|discount))", text)
+        settle = re.search(r"(?:settle for|pay only|pay) (\$[\d,]+(?:\.\d\d)?)", low)
+        if "corrected invoice" in low and ("invoice_corrected.pdf" in p["attachments"] or "attached" in low):
+            out["kind"] = "new_invoice"
+        elif percent and re.search(r"off|discount|reduc|waive", low):
+            out |= {"kind": "partial_offer", "offer_quote": percent[0], "offer_type": "percent_off"}
+        elif off:
+            out |= {"kind": "partial_offer", "offer_quote": off[0], "offer_type": "amount_off"}
+        elif settle and "settle" in low:
+            out |= {"kind": "partial_offer", "offer_quote": settle[1], "offer_type": "amount_to_pay"}
+        elif re.search(r"we (?:agree|accept)|will credit the contested", low) and " not " not in low:
+            out["kind"] = "acceptance"
+        elif re.search(r"\b(?:send|provide|show)\b.*\b(?:proof|records?|evidence|documents?|contract)\b", low):
+            out["kind"] = "document_request"
+            out["requested"] = [k for k, w in {"contract": "contract", "closure_record": "clos",
+                                               "pickup_record": "pickup"}.items() if w in low] or ["other"]
+        elif len(low.split()) < 3:
+            out["kind"] = "unclear"
+        return out
+
+    def _carrier(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Walks through the prepared messages, then gives in."""
+        turn = p["turn"]
+        if turn < len(p["script"]):
+            return {"text": p["script"][turn]["text"], "attach": p["script"][turn].get("attach")}
+        return {"text": "We agree to remove the contested amount. Please pay the rest.", "attach": None}
+
     def _support(self, p: dict[str, Any]) -> dict[str, Any]:
         """Word overlap only. It catches crude additions and is no substitute for a model."""
         small = set("we are writing about for the a an is of to and or please send credit corrected that support it "
-                    "records invoice".split())
+                    "records invoice cannot accept this offer waiting your answer our request number document supports "
+                    "position have and name attach".split())
         out = []
         for row in p["sentences"]:
             words = set(re.findall(r"[a-z]{3,}", row["text"].lower())) - small

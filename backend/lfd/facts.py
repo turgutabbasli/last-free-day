@@ -13,7 +13,8 @@ from pydantic import BaseModel
 from . import regs
 from .domain import Audit, Invoice
 
-FactKind = Literal["invoice", "contract", "terminal", "event", "holiday", "message", "regulation", "calculation"]
+FactKind = Literal["invoice", "contract", "terminal", "event", "holiday", "message", "regulation", "calculation",
+                   "document", "process"]
 
 
 class Source(BaseModel):
@@ -119,6 +120,53 @@ def rule_fact(citation: str) -> Fact:
                     "part 541.")
     return Fact(id=f"REG.{citation}", kind="regulation", text=f"46 CFR {citation}: {text}",
                 source=Source(document=f"46 CFR {citation}", quote=url))
+
+
+def section_fact(section: str) -> Fact:
+    """What the ledger says about a section that the carrier named, whether or not it is in force."""
+    status = regs.section_status(section)
+    if status == "in_force":
+        paragraph = regs.MAIN_PARAGRAPH.get(section, section)
+        if paragraph in regs.RULES:
+            return rule_fact(paragraph)
+        text = f"46 CFR {section} is in force."
+    elif status == "vacated":
+        text = regs.VACATED[section].text.replace("Section", "46 CFR", 1)
+    else:
+        text = f"46 CFR part {section.split('.')[0]} has no section {section}, so it does not exist as a rule."
+    return Fact(id=f"REG.{section}", kind="regulation", text=text,
+                source=Source(document=f"46 CFR {section}", quote=regs.BASE_URL + section))
+
+
+def document_fact(ref: str, record: dict[str, Any] | None, verified: bool) -> Fact:
+    if record is None:
+        text = f"The terminal has no record of document {ref}."
+    elif verified:
+        text = f"{record['issuer']} confirmed document {ref} ({record['title']}): {record['text']}"
+    else:
+        text = f"Document {ref} could not be verified. {record['problem']}"
+    return Fact(id=f"DOC.{ref}", kind="document", text=text,
+                source=Source(document=f"Document {ref}", quote=record and record["text"]))
+
+
+APPROVAL_FACT = Fact(id="PRC.approval", kind="process", text="Only the importer can approve a payment.",
+                     source=Source(document="How this agent works"))
+
+
+def sent_fact(number: int, day: date) -> Fact:
+    return Fact(id=f"OUT.{number}", kind="process", text=f"We wrote to you about this invoice on {show_date(day)}.",
+                source=Source(document="Sent messages"))
+
+
+def change_fact(before: Decimal, after: Decimal) -> Fact:
+    return Fact(id="CALC.change", kind="calculation", source=Source(document="Rule engine"),
+                text=f"The contested amount changed from {show_money(before)} to {show_money(after)}.")
+
+
+def offer_fact(credit: Decimal, billed: Decimal) -> Fact:
+    return Fact(id="CALC.offer", kind="calculation", source=Source(document="Carrier message, amounts by code"),
+                text=f"The carrier offered a credit of {show_money(credit)}, which leaves "
+                     f"{show_money(billed - credit)} to pay.")
 
 
 def audit_facts(audit: Audit) -> list[Fact]:

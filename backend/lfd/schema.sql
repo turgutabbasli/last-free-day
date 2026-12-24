@@ -10,6 +10,8 @@ create table if not exists cases (
     title text not null,
     port_tz text not null,
     opened_on date not null,            -- the case's own "today" when it was created
+    clock_days int not null default 0,  -- days skipped with the "skip ahead" button
+    carrier_script jsonb not null default '[]',  -- prepared carrier messages, never shown to the agent
     created_at timestamptz not null default now()
 );
 
@@ -55,6 +57,17 @@ create table if not exists jobs (
     created_at timestamptz not null default now()
 );
 create index if not exists jobs_ready on jobs (run_after, id);
+
+-- Alarms on the case clock. A "reply_late" alarm is void once the carrier has answered.
+create table if not exists timers (
+    id bigserial primary key,
+    case_id text not null references cases(id),
+    kind text not null,
+    after_reply int not null,           -- how many carrier replies there were when it was set
+    due_on date not null,
+    fired_at timestamptz,
+    unique (case_id, kind, after_reply)
+);
 
 create table if not exists outbox (
     idempotency_key text primary key,

@@ -125,11 +125,15 @@ class Evidence(BaseModel):
     gate_out_at: datetime | None = None
     closures: SourceStatus = SourceStatus.NOT_ASKED
     closed_days: dict[date, str] = {}
+    reopened_days: dict[date, str] = {}  # day -> verified document showing that the terminal was open
     holidays: SourceStatus = SourceStatus.NOT_ASKED
     holiday_days: dict[date, str] = {}
     messages: SourceStatus = SourceStatus.NOT_ASKED
     extra_free_days: int = 0
     upstream_invoice_date: date | None = None  # the invoice an NVOCC received
+
+    def is_closed(self, day: date) -> bool:
+        return day in self.closed_days and day not in self.reopened_days
 
     def local_date(self, moment: datetime | None) -> date | None:
         if moment is None:

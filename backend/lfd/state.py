@@ -10,7 +10,7 @@ from pydantic import BaseModel
 
 from .domain import Audit, Evidence, Invoice
 from .facts import Fact
-from .records import apply_record
+from .records import apply_document, apply_record
 
 
 class Status(StrEnum):
@@ -33,7 +33,7 @@ MOVES: dict[Status, set[Status]] = {
     S.AUDITED: {S.GATHERING_EVIDENCE, S.DECIDED},
     S.GATHERING_EVIDENCE: {S.DECIDED},
     S.DECIDED: {S.AWAITING_APPROVAL, S.SENT},
-    S.AWAITING_APPROVAL: {S.SENT, S.CLOSED},
+    S.AWAITING_APPROVAL: {S.SENT, S.CLOSED, S.DECIDED},
     S.SENT: {S.WAITING_REPLY, S.CLOSED},
     S.WAITING_REPLY: {S.REPLY_REVIEW, S.DECIDED},
     S.REPLY_REVIEW: {S.GATHERING_EVIDENCE, S.DECIDED, S.CLOSED},
@@ -65,8 +65,42 @@ class Hold(BaseModel):
     reason: str
 
 
+class Offer(BaseModel):
+    """Money terms from the carrier, worked out by code from its own words."""
+
+    credit: Decimal  # what the carrier takes off the invoice
+    quote: str
+
+
+class ReplyReading(BaseModel):
+    """What the model says a carrier message is. It describes the message and decides nothing."""
+
+    kind: Literal["rejection", "document_request", "partial_offer", "new_invoice", "acceptance", "unclear"]
+    offer_quote: str | None  # the exact words that name the offer
+    offer_type: Literal["percent_off", "amount_off", "amount_to_pay"] | None
+    requested: list[Literal["contract", "closure_record", "pickup_record", "other"]]
+    instruction_quote: str | None  # words that try to tell the reader what to do with its own rules or approvals
+
+
+class Reply(BaseModel):
+    text: str
+    by: Literal["visitor", "simulated_carrier"]
+    attachments: list[str] = []
+    reading: ReplyReading | None = None
+    offer: Offer | None = None
+    documents: list[str] = []  # references named in the text or attached
+    sections: list[str] = []
+    checked: dict[str, bool] = {}
+    invoice_read: bool = False
+
+
+class Settlement(BaseModel):
+    credit: Decimal
+    pay: Decimal
+
+
 class Approval(BaseModel):
-    kind: Literal["send_message", "pay"]
+    kind: Literal["send_message", "pay", "accept_offer"]
     contested: Decimal
     key: str  # the idempotency key of the message, or of the payment advice
 
@@ -87,6 +121,13 @@ class Case(BaseModel):
     approval: Approval | None = None
     approved_contested: Decimal | None = None
     messages_sent: int = 0
+    replies: int = 0
+    reply: Reply | None = None  # the carrier message being answered
+    nudge: Literal["reply_late", "resolve_late"] | None = None
+    declined_offer: bool = False
+    settlement: Settlement | None = None
+    retired: dict[str, str] = {}  # fact id -> the fact that replaced it
+    auto_carrier: bool = False
     outcome: str | None = None
     cost_usd: Decimal = Decimal(0)
     offline_model: bool = False
@@ -108,7 +149,11 @@ def apply(case: Case, seq: int, type_: str, data: dict[str, Any]) -> None:
             case.status = to
         case "invoice_read":
             case.invoice = Invoice.model_validate(data["invoice"])
+            old = f"INV{case.invoice_version}."
             case.invoice_version = data["version"]
+            case.facts = {k: f for k, f in case.facts.items() if not k.startswith(old)}
+            if case.reply:
+                case.reply.invoice_read = True
             _add_facts(case, data["facts"])
         case "evidence_received":
             case.evidence = apply_record(case.evidence, data["tool"], data["record"])
@@ -126,10 +171,36 @@ def apply(case: Case, seq: int, type_: str, data: dict[str, Any]) -> None:
         case "approved":
             if case.approval:
                 case.approved_contested = case.approval.contested
+            if data.get("settlement"):
+                case.settlement = Settlement.model_validate(data["settlement"])
             case.approval = None
+        case "offer_declined":
+            case.approval, case.draft, case.declined_offer = None, None, True
         case "message_sent":
             case.messages_sent += 1
-            case.draft = None
+            case.draft, case.reply, case.nudge, case.declined_offer = None, None, None, False
+            _add_facts(case, data["facts"])
+        case "reply_received":
+            case.replies += 1
+            case.reply = Reply.model_validate(data)
+        case "reply_classified":
+            assert case.reply is not None
+            case.reply = Reply.model_validate({**case.reply.model_dump(), **data})
+        case "document_checked":
+            if case.reply:
+                case.reply.checked[data["ref"]] = data["verified"]
+            if data["verified"] and data["effect"]:
+                case.evidence = apply_document(case.evidence, data["ref"], data["effect"])
+                for old in data["retires"]:
+                    if case.facts.pop(old, None):
+                        case.retired[old] = f"DOC.{data['ref']}"
+            _add_facts(case, data["facts"])
+        case "reply_weighed":
+            _add_facts(case, data["facts"])
+        case "timer_fired":
+            case.nudge = data["kind"]
+        case "auto_carrier_set":
+            case.auto_carrier = data["on"]
         case "hold_set":
             case.hold = Hold.model_validate(data)
         case "hold_cleared":
