@@ -1,0 +1,72 @@
+# Plan
+
+## Regulation check (24 December 2026)
+
+eCFR redirects automated readers, so the text was read from the
+[Cornell LII copy](https://www.law.cornell.edu/cfr/text/46/part-541). Every point in the brief matches.
+
+| Section | Confirmed |
+|---|---|
+| 541.4 | Reserved. Set aside by the D.C. Circuit on 23 September 2025, removed at 90 FR 60580 (29 December 2025) |
+| 541.5 | Missing required information removes the obligation to pay |
+| 541.6 | Items (a) to (e) as listed in the brief. Availability date and port of discharge are import only |
+| 541.7(a) | 30 calendar days from the date the charge was last incurred |
+| 541.7(b) | An NVOCC counts 30 days from the issuance date of the invoice it received |
+| 541.8 | At least 30 days to request relief; the biller must attempt to resolve within 30 days of the request |
+| 545.5(c)(2)(i) | Cargo availability is a factor the Commission may consider, not an automatic result |
+
+Our reading, not stated in the text: a corrected invoice is a new issuance, so the 541.7 limit is checked again.
+
+## State machine
+
+`RECEIVED > EXTRACTED > AUDITED > GATHERING_EVIDENCE > DECIDED > AWAITING_APPROVAL > SENT > WAITING_REPLY >
+REPLY_REVIEW > CLOSED`
+
+- AUDITED goes straight to DECIDED when no evidence could change the result, for example a late invoice.
+- REPLY_REVIEW returns to GATHERING_EVIDENCE when a new question opens, otherwise to DECIDED.
+- DECIDED goes to AWAITING_APPROVAL for the first message, any change in the contested amount, and any money
+  terms. It goes to SENT directly only when the position is the one already approved.
+- "Paused" and "human review" are holds on top of a state, so a case resumes exactly where it stopped.
+
+## Storage
+
+| Table | Purpose |
+|---|---|
+| `visitors` | One private sandbox per visitor |
+| `cases` | Identity and the case clock. No status column: status comes from the events |
+| `case_events` | Append-only, unique on (`case_id`, `seq`). A trigger refuses updates. The source of truth |
+| `outbox` | Every side effect, with a unique idempotency key |
+| `mailbox` | The in-app mail system. It ignores a key it has already delivered |
+| `jobs` | Work queue, claimed with `FOR UPDATE SKIP LOCKED`. The lock dies with the worker |
+| `timers` | Reply and deadline alarms on the case clock |
+| `documents`, `source_records` | PDFs and what the evidence sources know |
+| `model_usage` | Tokens and cost per visitor and day, for the limits |
+
+## How the main claims are kept true
+
+- **Facts.** Every fact has an ID, a source and a status. The position is a function of the active facts only.
+- **Carrier messages are data.** The model classifies a message. It cannot change the position; only a verified
+  document or a corrected invoice can.
+- **Evidence versus pressure.** A carrier document counts after its reference number is checked with the
+  terminal. A claim without one gets a request for the document.
+- **Sending once.** The message is delivered with its idempotency key, then recorded. After a crash between the
+  two, the retry is recognised by the mailbox.
+
+## Choices different from the brief
+
+- A sixth reply class, "acceptance", because a case needs a way to end well.
+- A sixth tool, `verify_document`, for documents the carrier sends.
+- A drop in the contested amount needs approval, even when evidence forces it.
+- Without a model key the app can run on an offline stand-in. It is labelled as such and its results are never
+  published as model results.
+
+## Risks
+
+| Risk | Answer |
+|---|---|
+| No model key yet | Phases 2 to 5 cannot be proven without one. Needed on 26 December |
+| No host or database yet | The empty deployment planned for phase 1 is waiting for an account |
+| A host that sleeps breaks the worker and the public link | Use one that keeps a process running |
+| Model cost during judging | Limits per visitor and per day, then a recorded run |
+| The answer key repeats the engine's mistakes | Written separately; a test forbids the import |
+| A wrong claim about a missing field | An unconfirmed field is never called missing |
