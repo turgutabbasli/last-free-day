@@ -98,7 +98,7 @@ function Decide({ view, act, picked, pick }: Props) {
           {view.hold.reason}
           {view.hold.retry_at && ` The agent tries again by itself at ${clock(view.hold.retry_at)}.`}
         </p>
-        <button className="btn" disabled={busy} onClick={() => run("resume")}>Try the step again</button>
+        <button data-next className="btn" disabled={busy} onClick={() => run("resume")}>Try the step again</button>
       </div>
     );
   }
@@ -114,7 +114,7 @@ function Decide({ view, act, picked, pick }: Props) {
       </p>
       {view.draft && a.kind !== "pay" && <Sentences of={view.draft.sentences} view={view} picked={picked} pick={pick} />}
       {act && <div className="mt-3 flex flex-wrap gap-2">
-        <button className="btn btn-main" disabled={busy} onClick={() => run("approve")}>
+        <button data-next className="btn btn-main" disabled={busy} onClick={() => run("approve")}>
           {a.kind === "pay" ? "Accept the advice" : a.kind === "accept_offer" ? "Accept the offer" : "Approve and send"}
         </button>
         {a.kind === "accept_offer" && <button className="btn" disabled={busy} onClick={() => run("decline")}>Decline it</button>}
@@ -155,7 +155,7 @@ function CarrierDesk({ view, act }: { view: CaseView; act: Act }) {
         <>
           <div className="my-2 flex flex-wrap gap-1.5">
             {view.suggested.map((s) => (
-              <button key={s.label} disabled={!ready || busy} onClick={() => { setText(s.text); setAttach(s.attach); }}
+              <button key={s.label} data-next disabled={!ready || busy} onClick={() => { setText(s.text); setAttach(s.attach); }}
                 className="min-h-9 border border-ink bg-paper px-2.5 py-1 text-left text-sm hover:not-disabled:bg-ink hover:not-disabled:text-paper">
                 {s.label}{replied.includes(s.text) && " (sent)"}
               </button>

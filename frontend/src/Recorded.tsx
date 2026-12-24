@@ -26,7 +26,7 @@ export function Recorded({ leave }: { leave: () => void }) {
         </div>
         <div className="flex gap-2">
           <button className="btn" disabled={n === 0} onClick={() => setN(n - 1)}>Back</button>
-          <button className="btn btn-main" disabled={n === run.frames.length - 1} onClick={() => setN(n + 1)}>Next step</button>
+          <button data-next className="btn btn-main" disabled={n === run.frames.length - 1} onClick={() => setN(n + 1)}>Next step</button>
         </div>
       </section>
     </Room>

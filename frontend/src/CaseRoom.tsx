@@ -62,12 +62,19 @@ export function CaseRoom({ id, leave, open }: { id: string; leave: () => void; o
   );
 }
 
+/** For the keyboard: past the days and the sentences, straight to what waits for the visitor. */
+function toNextStep() {
+  const next = document.querySelector<HTMLElement>("[data-next]:not(:disabled)") ?? document.querySelector<HTMLElement>("[aria-label=Messages]");
+  next?.focus();
+}
+
 /** The case room itself. A recorded run uses it too, without anything to press. */
 export function Room({ view, act, leave, children }: { view: CaseView; act: Act | null; leave: () => void; children?: ReactNode }) {
   const [facts, setFacts] = useState<string[]>([]); // the facts behind whatever the visitor picked
   const picked = facts.map((f) => view.facts[f]).filter(Boolean);
   return (
     <div className="mx-auto max-w-[110rem] px-3 pb-10 sm:px-5">
+      <button className="btn sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-20" onClick={toNextStep}>Go to the next step</button>
       <Header view={view} leave={leave} />
       {children}
       {/* In reading order, so that the Tab key follows what a phone shows. Wide screens place the parts by column. */}
