@@ -414,13 +414,14 @@ def main() -> None:
     keep = WORK / f"{model}-{args.seed}.jsonl"
     if args.fresh:
         keep.unlink(missing_ok=True)
+    commit = _commit()  # before the run: this is the code that runs
     for ready in _database(settings):
         db.init(ready.database_url)
         rows = run_all(ready, todo, args.threads, keep)
     if len(rows) < len(todo):
         raise SystemExit(f"{len(rows)} of {len(todo)} cases are done. Run it again to go on. Nothing is published.")
     hard = [r for r in rows if r["traps"]]
-    results = {"model": model, "made_on": datetime.now().date().isoformat(), "seed": args.seed, "commit": _commit(),
+    results = {"model": model, "made_on": datetime.now().date().isoformat(), "seed": args.seed, "commit": commit,
                "summary": {"all": {w: summary(rows, w) for w in ("agent", "baseline")},
                            "difficult": {w: summary(hard, w) for w in ("agent", "baseline") if hard}},
                "cases": rows}
