@@ -18,6 +18,10 @@ from .openai_compatible import OpenAICompatibleProvider
 
 Log = Callable[[str, dict[str, Any]], None]
 TRIES = 3
+LONGEST_WAIT = 20.0  # seconds. A provider that asks for more is out for now, so the next model takes over.
+REST = 60.0
+LONGEST_REST = 600.0
+MINUTE_LIMIT = 65.0  # when every model is out, wait this long at most before the case pauses
 
 
 class Paused(Exception):
@@ -44,6 +48,7 @@ class Router:
         self.providers = dict(providers or {})
         self.sleep = sleep
         self.targets: list[tuple[str, str]] = []
+        self.resting: dict[tuple[str, str], float] = {}  # model -> when to put it first again
         for spec in (settings.main_model, settings.fallback_model):
             if spec:
                 name, _, model = spec.partition(":")
@@ -69,8 +74,24 @@ class Router:
             raise NeedsHuman(f"The model gave an unusable answer twice ({call.task}).") from e
 
     def _ask(self, call: Call, log: Log) -> RawReply:
-        reasons = []
-        for name, model in self.targets:
+        reply, reasons, asked = self._round(call, log)
+        if reply is None and 0 < asked <= MINUTE_LIMIT:
+            log("model_retry", {"task": call.task, "model": "every model", "attempt": 1, "problem": "rate limited",
+                                "detail": "a limit per minute", "wait_seconds": asked})
+            self.sleep(asked)
+            self.resting.clear()
+            reply, reasons, _ = self._round(call, log)
+        if reply is None:
+            raise Paused("; ".join(reasons) + ".")
+        return reply
+
+    def _round(self, call: Call, log: Log) -> tuple[RawReply | None, list[str], float]:
+        """Asks each model in turn. Without an answer: the reasons, and the shortest wait that a provider asked for."""
+        reasons: list[str] = []
+        waits: list[float] = []
+        now = time.monotonic()
+        # A model that just failed goes to the back of the line, so that each call does not wait for it again.
+        for name, model in sorted(self.targets, key=lambda t: self.resting.get(t, 0) > now):
             provider = self.providers[name]
             for attempt in range(1, TRIES + 1):
                 started = time.monotonic()
@@ -78,15 +99,17 @@ class Router:
                     reply = provider.complete(model, call)
                 except (RateLimited, Unavailable) as e:
                     kind = "rate limited" if isinstance(e, RateLimited) else "unavailable"
-                    wait = min(20.0, max(getattr(e, "retry_after", None) or 0, 2 ** (attempt - 1)))
-                    wait += random.uniform(0, 0.25)
-                    last = attempt == TRIES
+                    asked = getattr(e, "retry_after", None) or 0
+                    wait = max(asked, 2 ** (attempt - 1)) + random.uniform(0, 0.25)
+                    last = attempt == TRIES or asked > LONGEST_WAIT
                     log("model_retry", {"task": call.task, "model": model, "attempt": attempt, "problem": kind,
                                         "detail": str(e)[:200], "wait_seconds": None if last else round(wait, 2)})
                     if last:
+                        self.resting[name, model] = time.monotonic() + min(max(asked, REST), LONGEST_REST)
                         reasons.append(f"{model} is {kind}")
-                    else:
-                        self.sleep(wait)
+                        waits += [asked] if asked else []
+                        break
+                    self.sleep(wait)
                     continue
                 except Refused as e:
                     log("model_retry", {"task": call.task, "model": model, "attempt": attempt, "problem": "refused",
@@ -97,8 +120,8 @@ class Router:
                     "task": call.task, "model": model, "offline": provider.offline,
                     "input_tokens": reply.input_tokens, "output_tokens": reply.output_tokens,
                     "cost_usd": Decimal(cost_usd(model, reply)), "seconds": round(time.monotonic() - started, 2)})
-                return reply
-        raise Paused("; ".join(reasons) + ".")
+                return reply, [], 0
+        return None, reasons, min(waits, default=0)
 
 
 def _short(e: ValidationError) -> str:

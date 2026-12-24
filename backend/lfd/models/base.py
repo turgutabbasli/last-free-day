@@ -50,11 +50,15 @@ class Provider(Protocol):
     def complete(self, model: str, call: Call) -> RawReply: ...
 
 
-# USD per million tokens (input, output), Anthropic price list as of 10 December 2026.
+# USD per million tokens (input, output). Anthropic price list as of 10 December 2026, Google paid tier as read on
+# 25 December 2026. On the Google free tier nothing is billed, so there these are list prices, not money spent.
 PRICES: dict[str, tuple[Decimal, Decimal]] = {
     "claude-opus-5-6": (Decimal(4), Decimal(20)),
     "claude-sonnet-5-6": (Decimal(2), Decimal(10)),
     "claude-haiku-5-5": (Decimal("0.10"), Decimal("0.50")),
+    "gemini-4-hydrogen": (Decimal("1.50"), Decimal("7.50")),
+    "gemini-3.5-flash-lite": (Decimal("0.30"), Decimal("2.50")),
+    "gemini-3.1-flash-lite": (Decimal("0.25"), Decimal("1.50")),
     "stand-in": (Decimal(0), Decimal(0)),
 }
 

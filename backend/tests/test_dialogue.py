@@ -9,7 +9,8 @@ from lfd import db, store
 from lfd.agent import NotAllowed
 from lfd.generator.demo import demo_cases
 from lfd.generator.families import FAMILIES, generate
-from lfd.state import Status
+from lfd.replies import digits, work_out_offer
+from lfd.state import ReplyReading, Status
 
 
 @pytest.fixture
@@ -226,3 +227,23 @@ def test_pressure_never_moves_any_generated_case(conn, worker, agent, family):
     worker.drain()
     after = store.load(conn, case_id)
     assert after.audit == before and after.status == Status.WAITING_REPLY and after.hold is None
+
+
+@pytest.mark.parametrize(("quote", "type_", "credit"), [
+    ("three hundred bucks off", "amount_off", D(300)),
+    ("take the seven hundred and eighty off", "amount_off", D(780)),
+    ("a one-time credit of $300", "amount_off", D(300)),
+    ("one thousand two hundred fifty", "amount_to_pay", D(1530)),
+    ("twenty-five percent", "percent_off", D(695)),
+    ("3 hundred off", "amount_off", None),
+    ("a small discount", "amount_off", None),
+])
+def test_offer_amounts_in_words_and_digits(quote, type_, credit):
+    reading = ReplyReading(kind="partial_offer", offer_quote=quote, offer_type=type_, requested=[],
+                           instruction_quote=None)
+    offer = work_out_offer(reading, f"Ok, {quote}, deal?", D(2780), D(1040))
+    assert (offer.credit if offer else None) == credit
+
+
+def test_other_words_survive():
+    assert digits("Someone offered nothing, often.") == "Someone offered nothing, often."

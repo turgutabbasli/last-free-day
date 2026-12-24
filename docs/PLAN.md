@@ -84,11 +84,22 @@ Not proven yet: both real model adapters are tested only against a local HTTP se
 - **The simulated carrier** follows the prepared messages of the case and then agrees. It is labelled in the
   interface and never sees the agent's facts.
 
+## What the first runs with a real model changed (25 December 2026)
+
+- Small models sometimes copied the schema instead of filling it in, so the endpoint now gets it as a strict format.
+- A model that is out of quota is put at the back of the line. Before, every call waited 40 seconds for it again. A
+  limit per minute is waited out once; after that the case pauses.
+- One message showed an internal fact ID, and one called a contract point a matter of reasonableness. The code stage
+  of the claim checker now blocks both.
+- The second claim check rejected plain requests and correct sentences. Its instructions now say what is not a claim,
+  and it writes its reason before its verdict.
+- Offers in words ("three hundred bucks off") are now read by code.
+
 ## Risks
 
 | Risk | Answer |
 |---|---|
-| No model key yet | Phases 2 to 5 cannot be proven without one. Needed on 26 December |
+| Free model quota | Too small for judges and for the evaluation. A paid key is needed before both |
 | No host or database yet | The empty deployment planned for phase 1 is waiting for an account |
 | A host that sleeps breaks the worker and the public link | Use one that keeps a process running |
 | Model cost during judging | Limits per visitor and per day, then a recorded run |

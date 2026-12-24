@@ -146,3 +146,43 @@ def test_claude_refusal_is_not_an_answer(server, monkeypatch):
     server.reply = claude_reply("refusal")
     with pytest.raises(Refused):
         AnthropicProvider(base_url=f"http://127.0.0.1:{server.server_port}").complete("m", CALL)
+
+
+def test_a_used_up_model_is_not_asked_again_and_again():
+    big, small, log, naps = Script(RateLimited("429", 33052), GOOD), Script(GOOD, GOOD), [], []
+    router = Router(Settings(database_url="", main_model="a:big", fallback_model="b:small"),
+                    providers={"a": big, "b": small}, sleep=naps.append)
+    for _ in range(2):
+        assert router.run(CALL, lambda t, d: log.append((t, d))).word == "ok"
+    assert (len(big.calls), len(small.calls), naps) == (1, 2, [])
+    router.resting.clear()  # the rest is over
+    router.run(CALL, lambda t, d: None)
+    assert len(big.calls) == 2
+
+
+def test_a_limit_per_minute_is_waited_out_once():
+    result, log, naps = run(Script(RateLimited("429", 40), GOOD), Script(RateLimited("429", 25)))
+    assert result.word == "ok" and naps == [25]
+    result, log, naps = run(Script(*[RateLimited("429", 40)] * 2))
+    assert isinstance(result, Paused) and naps == [40]
+
+
+def test_a_resting_model_is_still_asked_when_it_is_the_only_one():
+    main = Script(RateLimited("429", 6000), GOOD)
+    router = Router(Settings(database_url="", main_model="a:big"), providers={"a": main}, sleep=lambda s: None)
+    with pytest.raises(Paused):
+        router.run(CALL, lambda t, d: None)
+    assert router.run(CALL, lambda t, d: None).word == "ok"
+
+
+def test_google_style_limit_and_hidden_reasoning(server):
+    provider = OpenAICompatibleProvider(f"http://127.0.0.1:{server.server_port}", "test")
+    server.reply = (429, {}, [{"error": {"code": 429, "details": [{"retryDelay": "33052s"}]}}])
+    with pytest.raises(RateLimited) as caught:
+        provider.complete("m", CALL)
+    assert caught.value.retry_after == 33052
+    status, headers, body = openai_reply()
+    server.reply = status, headers, {**body, "usage": {"prompt_tokens": 7, "completion_tokens": 3, "total_tokens": 50}}
+    assert provider.complete("m", CALL).output_tokens == 43
+    sent = server.seen[-1][1]["response_format"]
+    assert sent["type"] == "json_schema" and sent["json_schema"]["schema"]["required"] == ["word"]

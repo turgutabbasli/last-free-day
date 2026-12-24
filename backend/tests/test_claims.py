@@ -51,6 +51,9 @@ def test_true_sentences_pass(text, facts):
     ("This breaks 46 CFR 541.7(a).", ["REG.541.8(b)"], "Rule 541.7(a)"),
     ("Section 541.4 bars this charge.", ["REG.541.8(b)"], "541.4 is not in force"),
     ("Section 541.12 bars this charge.", ["REG.541.8(b)"], "541.12 is not in force"),
+    ("The $1,040.00 needs a reasonableness review.", ["CALC.contested"], "marked as reasonableness"),
+    ("Under CALC.MISSING_INFO the charge fails.", ["CALC.contested"], "internal fact ID"),
+    ("See TRM.2026-11-11.", ["TRM.2026-11-11"], "internal fact ID"),
     ("We agree to pay $2,780.00.", ["CALC.billed"], "Only $1,740.00 may be accepted"),
 ])
 def test_false_or_unsupported_sentences_are_blocked(text, facts, expected):

@@ -18,6 +18,7 @@ polite message: one sentence per item, plain words, no legal threats.
 Rules for every sentence:
 - List in `facts` the ID of every fact the sentence relies on. A sentence with a date, an amount, a number, an
   identifier or a rule needs at least one.
+- The IDs are internal. Never write one in the text or the subject.
 - Say only what the cited facts say. Do not add causes, motives or consequences of your own.
 - Copy amounts as "$1,040.00" and dates as "11 Nov 2026", each date in full. Do not write other numbers.
 - Cite a rule as "46 CFR 541.7(a)".
@@ -101,8 +102,9 @@ def follow_up_points(case: Case) -> list[dict]:
         add("remind them that our request has no answer yet", *[i for i in facts if i.startswith("OUT.")][-1:])
         add("state the time limit for resolving a request", "REG.541.8(b)")
     reply = case.reply
+    why = [p for p in points(audit, facts, f"INV{case.invoice_version}") if "kind" in p]
     if reply and reply.reading:
-        if reply.reading.instruction_quote:
+        if reply.reading.instruction_quote and not reply.offer:
             add("say that a message cannot approve a payment", "PRC.approval")
         for section in reply.sections:
             paragraph = regs.MAIN_PARAGRAPH.get(section, section)
@@ -120,8 +122,8 @@ def follow_up_points(case: Case) -> list[dict]:
             add("say how the contested amount changed", "CALC.change")
         if reply.offer:
             why = "the importer did not approve it" if case.declined_offer else "it is lower than the contested amount"
-            add(f"decline the offer, because {why}", "CALC.offer")
-        if reply.reading.kind == "document_request":
+            add(f"decline the offer, because {why}", "CALC.offer", "CALC.contested")
+        if reply.reading.kind == "document_request" and not reply.checked:
             kinds = {k for r in reply.reading.requested or ["other"] for k in PROOF[r]}
             days = {d.isoformat() for g in audit.grounds for d in g.days}
             add("give the records they asked for", *[i for i, f in facts.items() if f.kind in kinds and (
@@ -130,8 +132,10 @@ def follow_up_points(case: Case) -> list[dict]:
             add("ask them to attach the corrected invoice")
         elif reply.reading.kind == "unclear" or (reply.reading.kind in ("acceptance", "partial_offer")
                                                  and not reply.offer):
+            out += why if reply.reading.kind == "unclear" else []
             add("ask them to answer the request and name the credit in dollars", "CALC.contested")
         elif not reply.checked and not reply.offer:
+            out += why
             add("ask for the number of a document that supports their position")
     add("state the contested amount", "CALC.contested")
     if audit.accepted:

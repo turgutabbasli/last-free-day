@@ -37,7 +37,8 @@ def main() -> None:
     for row in conn.execute("select seq, type, data from case_events where case_id = %s order by seq", [case_id]):
         shown = {k: v for k, v in row["data"].items() if k not in QUIET}
         print(f"{row['seq']:>3}  {row['type']:<20} {shown}")
-    assert case.audit is not None
+    if case.audit is None:
+        raise SystemExit(f"\nStopped in {case.status}: {case.hold.reason if case.hold else 'no audit yet'}")
     print(f"\n{case.status}  decision={case.audit.decision}  billed={case.audit.billed} "
           f"contested={case.audit.contested} accepted={case.audit.accepted} cost=${case.cost_usd}")
     if case.offline_model:

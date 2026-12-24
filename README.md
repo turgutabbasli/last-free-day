@@ -3,8 +3,9 @@
 An agent that contests wrong container late fees, and keeps contesting them until the case is closed.
 
 **Status, 24 December 2026:** a case runs in the browser from the invoice PDF to its end. You approve the first
-message, then play the carrier. So far this is proven only with the offline stand-in, not with a real model, because
-no key is connected yet. The failure lab and the evaluation are not built, and nothing is deployed. See
+message, then play the carrier. The four demo cases have also run
+with real models (Gemini 3.5 Flash-Lite, with 3.1 Flash-Lite as the fallback), but only a few times and without a
+measured success rate. The default is still the offline stand-in. The failure lab and the evaluation are not built, and nothing is deployed. See
 [docs/PLAN.md](docs/PLAN.md).
 
 This is not legal advice. All companies, containers and invoices are synthetic.
@@ -29,7 +30,12 @@ Postgres database:
     uv run python -m lfd.run_case demo-1 --approve
 
 By default this uses an offline stand-in that is not a language model. For a real model, copy `.env.example` to
-`.env`, fill it in, and add `--env-file ../.env` after `uv run`.
+`.env`, fill it in, and add `--env-file ../.env` after `uv run`. Leave `DATABASE_URL` out for `lfd.dev`.
+
+Any endpoint in the OpenAI format works, for example Google's. Its free tier allowed us only 20 requests a day for
+`gemini-4-hydrogen`, about two cases, so we test with the Flash-Lite models. On the free tier Google may use what is
+sent to improve its products, and its terms ask for the paid tier when an app serves people in the EEA, Switzerland or
+the United Kingdom.
 
 Write the sample cases to a folder, with the answer key in `answer_key.json`:
 
