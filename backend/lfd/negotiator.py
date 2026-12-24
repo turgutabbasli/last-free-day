@@ -25,6 +25,7 @@ Rules for every sentence:
 - An argument marked "reasonableness" is a request to reconsider. Never call it a violation or a breach.
 
 Make every point in the given order. When the points include the contested or the accepted amount, name it once.
+Nothing has been paid yet: never say that a payment was made or processed.
 When you decline an offer, write "we cannot accept". A section that is not in force may be mentioned only to say so.
 Leave out the names of people, a greeting and a signature: they are added later."""
 

@@ -2,10 +2,11 @@
 
 An agent that contests wrong container late fees, and keeps contesting them until the case is closed.
 
-**Status, 24 December 2026:** a case runs in the browser from the invoice PDF to its end. You approve the first
+**Status, 25 December 2026:** a case runs in the browser from the invoice PDF to its end. You approve the first
 message, then play the carrier. The four demo cases have also run
 with real models (Gemini 3.5 Flash-Lite, with 3.1 Flash-Lite as the fallback), but only a few times and without a
-measured success rate. The default is still the offline stand-in. The failure lab and the evaluation are not built, and nothing is deployed. See
+measured success rate. The default is still the offline stand-in. The failure lab works on a local
+installation. The evaluation is not built, and nothing is deployed. See
 [docs/PLAN.md](docs/PLAN.md).
 
 This is not legal advice. All companies, containers and invoices are synthetic.
@@ -17,7 +18,7 @@ Needs [uv](https://docs.astral.sh/uv/) and Node 22 or later.
     cd frontend && npm ci && npm run build
     cd ../backend && uv run python -m lfd.dev
 
-Open http://127.0.0.1:8000. This starts a private Postgres, the web server and a worker.
+Open http://127.0.0.1:8000. This starts a private Postgres, the web server and three workers (`LFD_WORKERS`).
 
 ## Run the tests
 
@@ -40,6 +41,26 @@ the United Kingdom.
 Write the sample cases to a folder, with the answer key in `answer_key.json`:
 
     uv run python -m lfd.generator out --seeds 2
+
+## Failure lab
+
+Four buttons on the first page each open a new case with one staged fault. Only the cause is staged. The recovery is
+the ordinary code, and the case shows the log lines that prove it.
+
+| Button | What really happens | What the system does |
+|---|---|---|
+| Crash the worker | The worker process exits after the mailbox has the message and before the log has it | The supervisor starts a new process. The mailbox recognises the idempotency key, so the message goes out once |
+| Rate limit the model | A 429 is raised in place of the provider call: first for every model, then for the main one | Backoff, the fallback model, a pause with its reason, then an automatic retry after a minute |
+| Break the model's answer | The second half of the real answers is cut off | Validation fails, one repair is tried, then a person decides. Nothing is sent |
+| Take an evidence source down | The terminal closures fail with a 503 | The agent goes on, contests less and shows what it could not check |
+
+With only one model set, the rate limit shows the pause but no fallback. The tests are in `backend/tests/test_lab.py`.
+
+## Limits and the recorded run
+
+Model cost is limited per case, per visitor and per day (see `.env.example`). When a limit is reached, the case pauses
+and the app offers a run recorded earlier, labelled "Recorded run". `uv run python -m lfd.record` makes that recording:
+it plays demo case 1 with the configured model and saves what the case room showed.
 
 ## Credits
 

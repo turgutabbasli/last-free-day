@@ -95,6 +95,19 @@ Not proven yet: both real model adapters are tested only against a local HTTP se
   and it writes its reason before its verdict.
 - Offers in words ("three hundred bucks off") are now read by code.
 
+## What phase 4 settled (25 December 2026)
+
+- **A fault belongs to one case** and is an event in its log. It is staged at the edge: the process, the provider call,
+  the text of an answer, or a source. No recovery code knows about the lab, and a staged 429 does not make the worker
+  avoid that model for other visitors.
+- **A pause ends by itself.** The worker tries again after 1, 5, 30 and then every 60 minutes, 30 times at most. Before,
+  a paused case waited for a click.
+- **Three workers.** With one, a case that waited for a model held up every other visitor.
+- **The recorded run found a false claim.** The model wrote "we have processed the payment", and the second check let
+  it pass. The code stage now blocks every sentence that says money was paid, because the agent never pays.
+
+Not done: the brief asks for the lab on the deployed app, and there is no deployment yet.
+
 ## Risks
 
 | Risk | Answer |
@@ -102,6 +115,6 @@ Not proven yet: both real model adapters are tested only against a local HTTP se
 | Free model quota | Too small for judges and for the evaluation. A paid key is needed before both |
 | No host or database yet | The empty deployment planned for phase 1 is waiting for an account |
 | A host that sleeps breaks the worker and the public link | Use one that keeps a process running |
-| Model cost during judging | Limits per visitor and per day, then a recorded run |
+| Model cost during judging | Limits per visitor and per day, then a recorded run (built) |
 | The answer key repeats the engine's mistakes | Written separately; a test forbids the import |
 | A wrong claim about a missing field | An unconfirmed field is never called missing |

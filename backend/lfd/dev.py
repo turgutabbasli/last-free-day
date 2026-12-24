@@ -1,4 +1,4 @@
-"""The whole app on one machine: a private Postgres, the web server and the worker.
+"""The whole app on one machine: a private Postgres, the web server and the workers.
 
 python -m lfd.dev
 """

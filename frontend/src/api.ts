@@ -15,7 +15,7 @@ export interface CarrierMessage {
 }
 export interface CaseView {
   id: string; seq: number; scenario: string; title: string; carrier: string; importer: string; today: string;
-  status: string; hold: { kind: "paused" | "human_review"; reason: string } | null; outcome: string | null;
+  status: string; hold: { kind: "paused" | "human_review"; reason: string; retry_at: string | null } | null; outcome: string | null;
   offline: boolean; cost_usd: string; auto_carrier: boolean;
   amounts: { billed: string; contested: string; accepted: string; open: string; argued: string } | null;
   decision: string | null; days: Day[]; grounds: Ground[]; settlement: { credit: string; pay: string } | null;
@@ -25,8 +25,12 @@ export interface CaseView {
   draft: { subject: string; sentences: Sentence[] } | null; offer: { credit: string; quote: string } | null;
   deadlines: { name: string; day: string }[]; timer_text: string | null;
   suggested: { label: string; text: string; attach: string | null }[];
-  messages: (AgentMessage | CarrierMessage)[]; log: { seq: number; type: string; at: string; text: string }[];
+  messages: (AgentMessage | CarrierMessage)[]; log: { seq: number; type: string; at: string; text: string; trouble: boolean }[];
+  fault: { kind: Fault; fired: number; over: boolean } | null;
 }
+export type Fault = "crash" | "rate_limit" | "bad_output" | "source_down";
+export interface Recording { recorded_on: string; models: string[]; frames: { caption: string; view: CaseView }[] }
+export interface Home { offline: boolean; limit_reached: boolean; recorded: boolean; scenarios: Scenario[] }
 export interface Scenario { id: string; title: string; carrier: string; importer: string; billed: string }
 
 export async function call<T>(path: string, body?: unknown): Promise<T> {
@@ -51,4 +55,5 @@ export const longDate = (d: string) => LONG.format(parts(d));
 export const shortDate = (d: string) => SHORT.format(parts(d));
 export const weekday = (d: string) => WEEKDAY.format(parts(d));
 export const month = (d: string) => MONTH.format(parts(d));
+export const clock = (t: string) => new Date(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 export const dayNumber = (d: string) => Number(d.slice(8));

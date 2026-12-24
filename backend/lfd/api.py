@@ -22,7 +22,9 @@ from pydantic import BaseModel
 from . import config, db, store
 from .agent import Agent, NotAllowed
 from .generator.demo import demo_cases
+from .lab import Fault
 from .reading import page_png
+from .record import recorded_invoice, recording
 from .view import case_view
 
 COOKIE = "lfd_visitor"
@@ -70,6 +72,7 @@ OwnCase = Annotated[str, Depends(own_case)]
 
 class NewCase(BaseModel):
     scenario: str
+    fault: Fault | None = None
 
 
 class CarrierSays(BaseModel):
@@ -88,9 +91,13 @@ def health(conn: Conn) -> dict[str, Any]:
 
 
 @app.get("/api/scenarios")
-def scenarios(request: Request) -> dict[str, Any]:
-    main = request.app.state.settings.main_model
-    return {"offline": main.startswith("offline:"), "model": main.partition(":")[2], "scenarios": [
+def scenarios(request: Request, conn: Conn, visitor: Visitor = None) -> dict[str, Any]:
+    settings = request.app.state.settings
+    main = settings.main_model
+    total, own = store.spent_today(conn, visitor)
+    return {"limit_reached": total >= settings.total_daily_usd or own >= settings.visitor_daily_usd,
+            "recorded": recording() is not None,
+            "offline": main.startswith("offline:"), "model": main.partition(":")[2], "scenarios": [
         {"id": s.id, "title": s.title, "carrier": s.printed.carrier, "importer": s.printed.importer,
          "billed": f"{s.printed.total:.2f}"} for s in demo_cases()]}
 
@@ -110,7 +117,7 @@ def open_case(body: NewCase, request: Request, response: Response, conn: Conn, v
            from cases where created_at > now() - interval '1 day'""", [visitor]).fetchone()
     if row["own"] >= CASES_PER_DAY or row["everyone"] >= OPEN_CASES_PER_DAY:
         raise HTTPException(429, "The limit for new cases today is reached. Try again tomorrow.")
-    return {"id": store.create_case(conn, visitor, scenario)}
+    return {"id": store.create_case(conn, visitor, scenario, fault=body.fault)}
 
 
 @app.get("/api/cases/{case_id}")
@@ -166,6 +173,19 @@ def document(case_id: OwnCase, name: str, conn: Conn, as_image: bool = False) ->
     if as_image:
         return Response(_page(pdf), media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
     return Response(pdf, media_type="application/pdf")
+
+
+@app.get("/api/recorded")
+def recorded() -> dict[str, Any]:
+    if (found := recording()) is None:
+        raise HTTPException(404, "There is no recorded run yet.")
+    return found
+
+
+@app.get("/api/recorded/invoice.pdf")
+def recorded_document(as_image: bool = False) -> Response:
+    pdf = recorded_invoice()
+    return Response(_page(pdf), media_type="image/png") if as_image else Response(pdf, media_type="application/pdf")
 
 
 def _do(conn: db.Conn, case_id: str, action: Callable[[], None]) -> dict[str, Any]:

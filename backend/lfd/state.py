@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
 from typing import Any, Literal
@@ -10,6 +11,7 @@ from pydantic import BaseModel
 
 from .domain import Audit, Evidence, Invoice
 from .facts import Fact
+from .lab import Fault
 from .records import apply_document, apply_record
 
 
@@ -63,6 +65,7 @@ class Hold(BaseModel):
 
     kind: Literal["paused", "human_review"]
     reason: str
+    retry_at: datetime | None = None  # when the worker tries again by itself
 
 
 class Offer(BaseModel):
@@ -131,6 +134,8 @@ class Case(BaseModel):
     outcome: str | None = None
     cost_usd: Decimal = Decimal(0)
     offline_model: bool = False
+    fault: Fault | None = None  # what the failure lab put into this case
+    fault_fired: int = 0
 
 
 def apply(case: Case, seq: int, type_: str, data: dict[str, Any]) -> None:
@@ -208,6 +213,12 @@ def apply(case: Case, seq: int, type_: str, data: dict[str, Any]) -> None:
         case "model_called":
             case.cost_usd += Decimal(data["cost_usd"])
             case.offline_model = case.offline_model or data["offline"]
+        case "fault_armed":
+            case.fault = data["kind"]
+        case "fault_fired":
+            case.fault_fired += 1
+            if data["last"]:
+                case.fault = None
         case "closed":
             case.outcome = data["outcome"]
 

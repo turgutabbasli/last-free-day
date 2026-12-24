@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
-import { call, money, type Scenario } from "./api";
+import { call, money, type Fault, type Home as Info } from "./api";
 import { CaseRoom } from "./CaseRoom";
+import { FaultButtons } from "./Lab";
+import { Recorded } from "./Recorded";
 
-const caseFromPath = () => /^\/case\/(\w+)$/.exec(location.pathname)?.[1] ?? null;
+const caseFromPath = () => location.pathname === "/recorded" ? "recorded" : /^\/case\/(\w+)$/.exec(location.pathname)?.[1] ?? null;
 
 export function App() {
   const [caseId, setCaseId] = useState(caseFromPath);
@@ -12,24 +14,25 @@ export function App() {
     return () => removeEventListener("popstate", onPop);
   }, []);
   const go = (id: string | null) => {
-    history.pushState(null, "", id ? `/case/${id}` : "/");
+    history.pushState(null, "", id === "recorded" ? "/recorded" : id ? `/case/${id}` : "/");
     setCaseId(id);
     scrollTo(0, 0);
   };
-  return caseId ? <CaseRoom key={caseId} id={caseId} leave={() => go(null)} /> : <Home open={go} />;
+  if (caseId === "recorded") return <Recorded leave={() => go(null)} />;
+  return caseId ? <CaseRoom key={caseId} id={caseId} leave={() => go(null)} open={go} /> : <Home open={go} />;
 }
 
 function Home({ open }: { open: (id: string) => void }) {
-  const [info, setInfo] = useState<{ offline: boolean; scenarios: Scenario[] } | null>(null);
+  const [info, setInfo] = useState<Info | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  useEffect(() => { call<typeof info>("/scenarios").then(setInfo, (e: Error) => setError(e.message)); }, []);
+  useEffect(() => { call<Info>("/scenarios").then(setInfo, (e: Error) => setError(e.message)); }, []);
 
-  const start = async (scenario: string) => {
+  const start = async (scenario: string, fault?: Fault) => {
     setBusy(true);
     setError("");
     try {
-      open((await call<{ id: string }>("/cases", { scenario })).id);
+      open((await call<{ id: string }>("/cases", { scenario, fault })).id);
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);
@@ -49,6 +52,12 @@ function Home({ open }: { open: (id: string) => void }) {
         <p className="mt-4 max-w-xl text-soft">
           Approve the agent's first message. Then answer as the shipping line and try to make it give in.
         </p>
+        {info?.recorded && (
+          <p className="mt-4 max-w-xl">
+            {info.limit_reached && <strong>The model budget of this demo is used up for today. </strong>}
+            <button className="font-semibold underline underline-offset-4" onClick={() => open("recorded")}>Watch a recorded run</button>
+          </p>
+        )}
         {error && <p role="alert" className="mt-4 font-semibold text-stamp">{error}</p>}
       </section>
       <section>
@@ -64,7 +73,10 @@ function Home({ open }: { open: (id: string) => void }) {
             </li>
           ))}
         </ul>
-        <p className="mt-6 max-w-2xl text-sm text-soft">
+        <h2 className="mt-10 font-semibold">Failure lab</h2>
+        <p className="mb-3 max-w-2xl text-soft">Break the running system and read in its log how it recovers. Each button opens a new case.</p>
+        <FaultButtons busy={busy} start={(f) => start("demo-1", f)} />
+        <p className="mt-10 max-w-2xl text-sm text-soft">
           All companies, invoices and records here are synthetic. No email leaves this site. This is not legal advice.
           {info?.offline && " No AI model is connected right now: an offline stand-in with fixed patterns answers."}
         </p>

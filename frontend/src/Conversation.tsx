@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { longDate, money, type AgentMessage, type CarrierMessage, type CaseView, type Sentence } from "./api";
+import { clock, longDate, money, type AgentMessage, type CarrierMessage, type CaseView, type Sentence } from "./api";
 import { FactList } from "./CaseRoom";
 
-type Act = (path: string, body?: unknown) => Promise<boolean>;
-interface Props { view: CaseView; act: Act; picked: string[]; pick: (f: string[]) => void }
+export type Act = (path: string, body?: unknown) => Promise<boolean>;
+interface Props { view: CaseView; act: Act | null; picked: string[]; pick: (f: string[]) => void }
 
 export function Conversation({ view, act, picked, pick }: Props) {
   const list = useRef<HTMLDivElement>(null);
@@ -18,7 +18,7 @@ export function Conversation({ view, act, picked, pick }: Props) {
           : <Received key={m.seq} m={m} />)}
         <Decide view={view} act={act} picked={picked} pick={pick} />
       </div>
-      <CarrierDesk view={view} act={act} />
+      {act && <CarrierDesk view={view} act={act} />}
     </section>
   );
 }
@@ -81,7 +81,7 @@ function Received({ m }: { m: CarrierMessage }) {
 
 function Decide({ view, act, picked, pick }: Props) {
   const [busy, setBusy] = useState(false);
-  const run = async (path: string) => { setBusy(true); await act(path); setBusy(false); };
+  const run = async (path: string) => { setBusy(true); await act?.(path); setBusy(false); };
   if (view.outcome) {
     return (
       <div className="arrive border-2 border-ink p-3">
@@ -94,7 +94,10 @@ function Decide({ view, act, picked, pick }: Props) {
     return (
       <div className="arrive border-2 border-stamp p-3">
         <p className="font-semibold">{view.hold.kind === "paused" ? "The case is paused" : "A person has to look at this"}</p>
-        <p className="my-2">{view.hold.reason}</p>
+        <p className="my-2">
+          {view.hold.reason}
+          {view.hold.retry_at && ` The agent tries again by itself at ${clock(view.hold.retry_at)}.`}
+        </p>
         <button className="btn" disabled={busy} onClick={() => run("resume")}>Try the step again</button>
       </div>
     );
@@ -110,12 +113,12 @@ function Decide({ view, act, picked, pick }: Props) {
           : view.messages.length ? "The position changed, so this message needs approval" : "First message, ready to send"}
       </p>
       {view.draft && a.kind !== "pay" && <Sentences of={view.draft.sentences} view={view} picked={picked} pick={pick} />}
-      <div className="mt-3 flex flex-wrap gap-2">
+      {act && <div className="mt-3 flex flex-wrap gap-2">
         <button className="btn btn-main" disabled={busy} onClick={() => run("approve")}>
           {a.kind === "pay" ? "Accept the advice" : a.kind === "accept_offer" ? "Accept the offer" : "Approve and send"}
         </button>
         {a.kind === "accept_offer" && <button className="btn" disabled={busy} onClick={() => run("decline")}>Decline it</button>}
-      </div>
+      </div>}
     </div>
   );
 }

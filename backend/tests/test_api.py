@@ -85,3 +85,15 @@ def test_document_as_image_and_unknown_names(live):
     assert live.post("/api/cases", json={"scenario": "nope"}).status_code == 404
     assert live.get("/..%2f..%2fREADME.md").status_code in (200, 404, 503)
     assert "Last Free Day" not in live.get("/..%2f..%2fbackend%2fpyproject.toml").text
+
+
+def test_a_used_up_budget_offers_the_recorded_run(live, conn):
+    case_id = live.post("/api/cases", json={"scenario": "demo-2"}).json()["id"]
+    assert live.get("/api/scenarios").json()["limit_reached"] is False
+    conn.execute("""insert into model_usage (case_id, visitor_id, task, model, input_tokens, output_tokens, cost_usd)
+                    select id, visitor_id, 'draft', 'test', 0, 0, 99 from cases where id = %s""", [case_id])
+    home = live.get("/api/scenarios").json()
+    assert home["limit_reached"] is True and home["recorded"] is True
+    run = live.get("/api/recorded").json()
+    assert run["frames"][-1]["view"]["status"] == "CLOSED" and not run["frames"][-1]["view"]["offline"]
+    assert live.get("/api/recorded/invoice.pdf?as_image=true").content[:4] == b"\x89PNG"

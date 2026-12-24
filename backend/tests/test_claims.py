@@ -54,6 +54,9 @@ def test_true_sentences_pass(text, facts):
     ("The $1,040.00 needs a reasonableness review.", ["CALC.contested"], "marked as reasonableness"),
     ("Under CALC.MISSING_INFO the charge fails.", ["CALC.contested"], "internal fact ID"),
     ("See TRM.2026-11-11.", ["TRM.2026-11-11"], "internal fact ID"),
+    ("We have processed the payment for the $1,740.00 that we accept as owed.", ["CALC.accepted"], "Nothing has been"),
+    ("Payment of $1,740.00 has been sent.", ["CALC.accepted"], "Nothing has been paid"),
+    ("We have already paid the $1,740.00.", ["CALC.accepted"], "Nothing has been paid"),
     ("We agree to pay $2,780.00.", ["CALC.billed"], "Only $1,740.00 may be accepted"),
 ])
 def test_false_or_unsupported_sentences_are_blocked(text, facts, expected):
@@ -69,3 +72,11 @@ def test_second_check_must_cover_every_sentence():
     draft = Draft(subject="x", sentences=[TOTAL, TOTAL])
     answer = Verdicts(verdicts=[Verdict(sentence=1, supported=False, reason="too strong")])
     assert [p.sentence for p in check_verdicts(draft, answer)] == [1, 2]
+
+
+@pytest.mark.parametrize("text", [
+    "We will pay the $1,740.00 that we accept as owed.",
+    "The $1,740.00 that we accept as owed will be paid.",
+])
+def test_a_promise_to_pay_the_accepted_amount_is_allowed(text):
+    assert not any("Nothing has been paid" in p for p in problems(text, "CALC.accepted"))

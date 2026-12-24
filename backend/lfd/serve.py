@@ -1,4 +1,4 @@
-"""Runs the web server and a worker as two processes, and starts the worker again whenever it dies."""
+"""Runs the web server and the workers as separate processes, and starts a worker again whenever it dies."""
 
 from __future__ import annotations
 
@@ -39,13 +39,15 @@ class WorkerKeeper(threading.Thread):
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
-    keeper = WorkerKeeper()
-    keeper.start()
+    keepers = [WorkerKeeper() for _ in range(int(os.environ.get("LFD_WORKERS") or 3))]
+    for keeper in keepers:
+        keeper.start()
     try:
         uvicorn.run("lfd.api:app", host=os.environ.get("HOST", "127.0.0.1"), port=int(os.environ.get("PORT", "8000")),
                     proxy_headers=True)
     finally:
-        keeper.stop()
+        for keeper in keepers:
+            keeper.stop()
 
 
 if __name__ == "__main__":

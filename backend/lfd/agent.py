@@ -5,12 +5,14 @@ A step that dies half way leaves no trace except log lines, so it can simply run
 
 from __future__ import annotations
 
+import os
+from datetime import timedelta
 from decimal import Decimal
 from typing import Any
 
 from psycopg.types.json import Jsonb
 
-from . import mail, regs, store
+from . import lab, mail, regs, store
 from .claims import Problem, check_code, check_verdicts, support_call
 from .config import Settings
 from .db import Conn
@@ -43,6 +45,8 @@ from .state import Case, Draft, Settlement, Status
 SENDER = "Last Free Day, for the importer"
 MAX_FAILURES = 3
 MAX_REPLY_CHARS = 2000
+PAUSE_MINUTES = (1, 5, 30, 60)  # then every hour
+MAX_PAUSES = 30
 REMIND_AFTER_DAYS = 10
 CORRECTED = "invoice_corrected.pdf"
 
@@ -56,13 +60,17 @@ class Agent:
         self.settings = settings
         self.router = router or Router(settings)
         self.sources = sources or CaseSources()
+        self.die = os._exit  # the failure lab ends the worker process with it
 
     # Steps taken by the worker
 
     def advance(self, conn: Conn, case_id: str) -> None:
         case = store.load(conn, case_id)
         if case.hold:
-            return
+            due = conn.execute("select %s::timestamptz <= now() as due", [case.hold.retry_at]).fetchone()["due"]
+            if not due:
+                return
+            self._log(conn, case, "hold_cleared", {"by": "worker"})
         step = {
             Status.RECEIVED: self._read_invoice,
             Status.EXTRACTED: self._audit,
@@ -79,8 +87,26 @@ class Agent:
         try:
             step(conn, case)
         except (Paused, NeedsHuman, Misconfigured) as stop:
-            kind = "human_review" if isinstance(stop, NeedsHuman) else "paused"
-            store.append(conn, case, [("hold_set", {"kind": kind, "reason": str(stop)})])
+            if isinstance(stop, Paused):
+                self._pause(conn, case, str(stop))
+            else:
+                kind = "human_review" if isinstance(stop, NeedsHuman) else "paused"
+                store.append(conn, case, [("hold_set", {"kind": kind, "reason": str(stop)})])
+
+    def _pause(self, conn: Conn, case: Case, reason: str) -> None:
+        """No model can answer now. The worker tries again by itself, less and less often."""
+        before = conn.execute(
+            """select count(*) as n from case_events where case_id = %s and type = 'hold_set' and seq >
+               (select coalesce(max(seq), 0) from case_events where case_id = %s and type = 'status_changed')""",
+            [case.id, case.id]).fetchone()["n"]
+        retry_at = None
+        if before < MAX_PAUSES:
+            wait = timedelta(minutes=PAUSE_MINUTES[min(before, len(PAUSE_MINUTES) - 1)])
+            retry_at = conn.execute("select now() + %s as at", [wait]).fetchone()["at"]
+        with conn.transaction():
+            store.append(conn, case, [("hold_set", {"kind": "paused", "reason": reason, "retry_at": retry_at})])
+            if retry_at:
+                conn.execute("insert into jobs (case_id, run_after) values (%s, %s)", [case.id, retry_at])
 
     def record_failure(self, conn: Conn, case_id: str, error: Exception) -> None:
         """Three failures in one status stop the case, so a bad input cannot spin the queue."""
@@ -152,6 +178,9 @@ class Agent:
             tool = case.audit.open_questions[0].tool
         self._log(conn, case, "evidence_requested", {"tool": tool, "reason": reason})
         try:
+            if case.fault == "source_down" and tool == lab.SOURCE:
+                self._fire(conn, case)
+                raise SourceDown("HTTP 503, staged by the failure lab")
             record = self.sources.fetch(conn, case.id, tool)
             facts = record_facts(tool, record, case.port_tz)
         except SourceDown as e:
@@ -243,13 +272,17 @@ class Agent:
             return False
         message = row["payload"]
         fresh = mail.deliver(conn, row["idempotency_key"], case.id, SENDER, message["subject"], message["body"])
+        if case.fault == "crash":
+            self._fire(conn, case)
+            self.die(9)
         self._after_delivery(case)
         day = store.today(conn, case.id)
         with conn.transaction():
             conn.execute("update outbox set recorded_at = now() where idempotency_key = %s", [row["idempotency_key"]])
             store.append(conn, case, [
-                ("message_sent", {"key": row["idempotency_key"], "already_delivered": not fresh, **message,
-                                  "sent_on": day, "facts": [sent_fact(case.messages_sent + 1, day)]}),
+                ("message_sent", {"key": row["idempotency_key"], "already_delivered": not fresh,
+                                  "worker": os.getpid(), **message, "sent_on": day,
+                                  "facts": [sent_fact(case.messages_sent + 1, day)]}),
                 ("status_changed", {"to": Status.SENT})], wake=True)
         return True
 
@@ -261,7 +294,7 @@ class Agent:
                      [key, case.id, Jsonb(payload)])
 
     def _after_delivery(self, case: Case) -> None:
-        """The moment between sending and recording. The failure lab and the tests crash the worker here."""
+        """The moment between sending and recording. The tests crash the worker here, as the failure lab does above."""
 
     def _after_sending(self, conn: Conn, case: Case) -> None:
         if case.settlement:
@@ -419,14 +452,26 @@ class Agent:
                     [data["task"], data["model"], data["input_tokens"], data["output_tokens"], data["cost_usd"],
                      case.id])
 
-        return self.router.run(call, log)
+        trouble: lab.Trouble | None = None
+        if case.fault and lab.TASK.get(case.fault) == call.task:
+            if case.fault == "bad_output":
+                self._fire(conn, case)
+                trouble = lab.Cut()
+            else:
+                # First every model is limited, so the case pauses. After that only the main one, so the fallback works.
+                first, backup = case.fault_fired == 0, len(self.router.targets) > 1
+                self._fire(conn, case, last=not (first and backup))
+                trouble = lab.Limited(everyone=first)
+        return self.router.run(call, log, trouble)
+
+    def _fire(self, conn: Conn, case: Case, last: bool = True) -> None:
+        self._log(conn, case, "fault_fired", {"kind": case.fault, "last": last, "worker": os.getpid(),
+                                              "round": case.fault_fired + 1})
 
     def _check_budget(self, conn: Conn, case: Case) -> None:
-        row = conn.execute(
-            """select coalesce(sum(cost_usd), 0) as total, coalesce(sum(cost_usd) filter (
-                   where visitor_id = (select visitor_id from cases where id = %s)), 0) as visitor
-               from model_usage where day = current_date""", [case.id]).fetchone()
-        if row["total"] >= self.settings.total_daily_usd:
+        visitor = conn.execute("select visitor_id from cases where id = %s", [case.id]).fetchone()["visitor_id"]
+        total, own = store.spent_today(conn, visitor)
+        if total >= self.settings.total_daily_usd:
             raise Paused("The daily model budget of this demo is used up. It resets tomorrow.")
-        if row["visitor"] >= self.settings.visitor_daily_usd:
+        if own >= self.settings.visitor_daily_usd:
             raise Paused("Your model budget for today is used up. It resets tomorrow.")

@@ -6,6 +6,7 @@ import secrets
 from collections.abc import Sequence
 from dataclasses import asdict
 from datetime import date, timedelta
+from decimal import Decimal
 from typing import Any
 
 from psycopg.types.json import Jsonb
@@ -14,6 +15,7 @@ from pydantic_core import to_jsonable_python
 from .db import Conn
 from .generator.pdf import contract_pdf, invoice_pdf
 from .generator.scenario import Scenario
+from .lab import Fault
 from .state import Case, Status, apply, fold
 
 Event = tuple[str, dict[str, Any]]
@@ -55,7 +57,7 @@ def create_visitor(conn: Conn) -> str:
     return visitor
 
 
-def create_case(conn: Conn, visitor: str, scenario: Scenario, *, start: bool = True) -> str:
+def create_case(conn: Conn, visitor: str, scenario: Scenario, *, start: bool = True, fault: Fault | None = None) -> str:
     """Files the documents and the source records. The answer key stays out of the database."""
     case_id = secrets.token_hex(6)
     with conn.transaction():
@@ -72,11 +74,21 @@ def create_case(conn: Conn, visitor: str, scenario: Scenario, *, start: bool = T
                             [(case_id, name, body) for name, body in docs.items()])
             cur.executemany("insert into source_records values (%s, %s, %s)",
                             [(case_id, tool, Jsonb(record)) for tool, record in scenario.records.items()])
+        armed: list[Event] = [("fault_armed", {"kind": fault})] if fault else []
         append(conn, Case(id=case_id), [("case_created", {
             "scenario": scenario.id, "title": scenario.title, "port_tz": scenario.port_tz,
             "today": scenario.today, "carrier": scenario.printed.carrier, "importer": scenario.printed.importer,
-        })], wake=start)
+        }), *armed], wake=start)
     return case_id
+
+
+def spent_today(conn: Conn, visitor: str | None) -> tuple[Decimal, Decimal]:
+    """Model cost since midnight: of everyone together, and of this visitor."""
+    row = conn.execute(
+        """select coalesce(sum(cost_usd), 0) as total,
+                  coalesce(sum(cost_usd) filter (where visitor_id = %s), 0) as own
+           from model_usage where day = current_date""", [visitor or ""]).fetchone()
+    return row["total"], row["own"]
 
 
 def document(conn: Conn, case_id: str, name: str) -> bytes:

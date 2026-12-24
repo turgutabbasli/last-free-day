@@ -1,8 +1,8 @@
 import type { CaseView, Fact } from "./api";
 
-export function InvoiceSheet({ view, facts }: { view: CaseView; facts: Fact[] }) {
+export function InvoiceSheet({ view, facts, recorded }: { view: CaseView; facts: Fact[]; recorded: boolean }) {
   const { document: name, version, unconfirmed } = view.invoice;
-  const src = `/api/cases/${view.id}/documents/${name}`;
+  const src = recorded ? "/api/recorded/invoice.pdf" : `/api/cases/${view.id}/documents/${name}`;
   const prefix = `INV${version}.`;
   const read = Object.values(view.facts).filter((f) => f.id.startsWith(prefix) && f.source.box);
   const picked = new Set(facts.map((f) => f.id));

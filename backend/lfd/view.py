@@ -22,6 +22,22 @@ def _proof(fact_id: str) -> str:
     return "the corrected invoice" if fact_id.startswith("INV") else fact_id.removeprefix("DOC.")
 
 
+STAGED = {
+    "crash": "Failure lab: worker process {worker} is killed. The mail system has the message, the case log does not",
+    "bad_output": "Failure lab: the second half of the model's answers is cut off",
+    "source_down": "Failure lab: the record of terminal closures answers HTTP 503",
+}
+ARMED = {
+    "crash": "the worker will be killed right after it sends the first message",
+    "rate_limit": "the model provider will answer HTTP 429",
+    "bad_output": "the model's draft will arrive broken",
+    "source_down": "the record of terminal closures will be down",
+}
+# Log lines that tell the story of a failure. The interface shows them beside the lab.
+TROUBLE = {"fault_armed", "fault_fired", "model_retry", "model_output_invalid", "source_down", "step_failed",
+           "hold_set", "hold_cleared"}
+
+
 def line(type_: str, d: dict[str, Any]) -> str | None:
     """One log line in plain words. None hides events that only repeat what another line says."""
     match type_:
@@ -50,7 +66,16 @@ def line(type_: str, d: dict[str, Any]) -> str | None:
             cost = "" if d["offline"] else f", ${float(d['cost_usd']):.4f}, {d['seconds']} s"
             return f"{who} did '{d['task']}'{cost}"
         case "model_retry":
-            return f"{d.get('model')}: {d.get('reason', 'error')}, trying again"
+            wait = d["wait_seconds"]
+            then = f"waiting {wait:.0f} s" if wait else "giving up on it for now"
+            return f"{d['model']} is {d['problem']}, try {d['attempt']}: {then}"
+        case "fault_armed":
+            return f"Failure lab: {ARMED[d['kind']]}"
+        case "fault_fired":
+            if d["kind"] == "rate_limit":
+                who = "every model" if d["round"] == 1 else "the main model only"
+                return f"Failure lab: HTTP 429 for {who}"
+            return STAGED[d["kind"]].format(**d)
         case "model_output_invalid":
             return f"Model answer rejected: {d['problem']}"
         case "claims_checked":
@@ -66,7 +91,10 @@ def line(type_: str, d: dict[str, Any]) -> str | None:
         case "inside_approved_position":
             return "Sent without asking: the position is the one already approved"
         case "message_sent":
-            return "Message sent" + (" once, although the worker died in between" if d["already_delivered"] else "")
+            if d["already_delivered"]:
+                return (f"Worker {d.get('worker', '')} found the message already delivered and recorded it. "
+                        "It went out once")
+            return "Message sent"
         case "reply_received":
             return "Carrier message received" if d["by"] == "visitor" else "Simulated carrier message received"
         case "reply_classified":
@@ -88,7 +116,7 @@ def line(type_: str, d: dict[str, Any]) -> str | None:
         case "hold_set":
             return f"{'Paused' if d['kind'] == 'paused' else 'Handed to a person'}: {d['reason']}"
         case "hold_cleared":
-            return "Resumed by a person"
+            return "Resumed by a person" if d["by"] == "visitor" else "Resumed by the worker"
         case "step_failed":
             return f"Step failed: {d['error']}"
         case "closed":
@@ -137,7 +165,9 @@ def case_view(conn: Conn, case_id: str) -> dict[str, Any]:
     timer = store.next_timer(conn, case) if case.status != "CLOSED" else None
     audit = case.audit
     invoice_doc = next((r["data"]["document"] for r in reversed(rows) if r["type"] == "invoice_read"), "invoice.pdf")
-    log = [{"seq": r["seq"], "type": r["type"], "at": r["created_at"], "text": text}
+    fault = next((r["data"]["kind"] for r in rows if r["type"] == "fault_armed"), None)
+    log = [{"seq": r["seq"], "type": r["type"], "at": r["created_at"], "text": text,
+            "trouble": r["type"] in TROUBLE or bool(r["data"].get("already_delivered"))}
            for r in rows if (text := line(r["type"], r["data"]))]
     return to_jsonable_python({
         "id": case_id, "seq": case.seq, "scenario": head["scenario_id"], "title": head["title"],
@@ -157,5 +187,6 @@ def case_view(conn: Conn, case_id: str) -> dict[str, Any]:
         "deadlines": [{"name": d.name, "day": d.day} for d in audit.deadlines] if audit else [],
         "timer": timer, "timer_text": timer and f"{'Reminder' if timer['kind'] == 'reply_late' else 'Time limit'} "
                                                 f"on {show_date(timer['due_on'])}",
+        "fault": fault and {"kind": fault, "fired": case.fault_fired, "over": case.fault is None},
         "suggested": head["carrier_script"], "messages": _messages(rows), "log": log,
     })

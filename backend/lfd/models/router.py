@@ -11,6 +11,7 @@ from typing import Any
 from pydantic import BaseModel, ValidationError
 
 from ..config import Settings
+from ..lab import Staged, Trouble
 from .anthropic_api import AnthropicProvider
 from .base import Call, Misconfigured, Provider, RateLimited, RawReply, Refused, Unavailable, cost_usd
 from .offline import OfflineProvider
@@ -56,8 +57,8 @@ class Router:
                 if name not in self.providers:
                     self.providers[name] = make_provider(name, settings)
 
-    def run[T: BaseModel](self, call: Call, log: Log) -> T:
-        reply = self._ask(call, log)
+    def run[T: BaseModel](self, call: Call, log: Log, trouble: Trouble | None = None) -> T:
+        reply = self._ask(call, log, trouble)
         try:
             return call.schema.model_validate_json(reply.text)  # type: ignore[return-value]
         except ValidationError as e:
@@ -66,26 +67,26 @@ class Router:
         repair = Call(task=call.task, system=call.system, schema=call.schema, images=call.images,
                       payload=call.payload, user=f"{call.user}\n\nYour last answer could not be used:\n{problem}\n"
                                                  "Answer again and follow the schema exactly.")
-        reply = self._ask(repair, log)
+        reply = self._ask(repair, log, trouble)
         try:
             return call.schema.model_validate_json(reply.text)  # type: ignore[return-value]
         except ValidationError as e:
             log("model_output_invalid", {"task": call.task, "problem": _short(e)})
             raise NeedsHuman(f"The model gave an unusable answer twice ({call.task}).") from e
 
-    def _ask(self, call: Call, log: Log) -> RawReply:
-        reply, reasons, asked = self._round(call, log)
+    def _ask(self, call: Call, log: Log, trouble: Trouble | None) -> RawReply:
+        reply, reasons, asked = self._round(call, log, trouble)
         if reply is None and 0 < asked <= MINUTE_LIMIT:
             log("model_retry", {"task": call.task, "model": "every model", "attempt": 1, "problem": "rate limited",
                                 "detail": "a limit per minute", "wait_seconds": asked})
             self.sleep(asked)
             self.resting.clear()
-            reply, reasons, _ = self._round(call, log)
+            reply, reasons, _ = self._round(call, log, trouble)
         if reply is None:
             raise Paused("; ".join(reasons) + ".")
         return reply
 
-    def _round(self, call: Call, log: Log) -> tuple[RawReply | None, list[str], float]:
+    def _round(self, call: Call, log: Log, trouble: Trouble | None) -> tuple[RawReply | None, list[str], float]:
         """Asks each model in turn. Without an answer: the reasons, and the shortest wait that a provider asked for."""
         reasons: list[str] = []
         waits: list[float] = []
@@ -96,6 +97,8 @@ class Router:
             for attempt in range(1, TRIES + 1):
                 started = time.monotonic()
                 try:
+                    if trouble:
+                        trouble.before(self.targets.index((name, model)))
                     reply = provider.complete(model, call)
                 except (RateLimited, Unavailable) as e:
                     kind = "rate limited" if isinstance(e, RateLimited) else "unavailable"
@@ -105,7 +108,8 @@ class Router:
                     log("model_retry", {"task": call.task, "model": model, "attempt": attempt, "problem": kind,
                                         "detail": str(e)[:200], "wait_seconds": None if last else round(wait, 2)})
                     if last:
-                        self.resting[name, model] = time.monotonic() + min(max(asked, REST), LONGEST_REST)
+                        if not isinstance(e, Staged):
+                            self.resting[name, model] = time.monotonic() + min(max(asked, REST), LONGEST_REST)
                         reasons.append(f"{model} is {kind}")
                         waits += [asked] if asked else []
                         break
@@ -120,7 +124,7 @@ class Router:
                     "task": call.task, "model": model, "offline": provider.offline,
                     "input_tokens": reply.input_tokens, "output_tokens": reply.output_tokens,
                     "cost_usd": Decimal(cost_usd(model, reply)), "seconds": round(time.monotonic() - started, 2)})
-                return reply, [], 0
+                return trouble.after(reply) if trouble else reply, [], 0
         return None, reasons, min(waits, default=0)
 
 

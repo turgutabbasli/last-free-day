@@ -36,6 +36,12 @@ FACTUAL = re.compile(
     r"rule|regulation|violat\w+|breach\w*|illegal|vacated|promised|confirmed|agreed)\b", re.I)
 
 
+# The agent never moves money, so a sentence that says a payment was made is false whatever it cites.
+NOT_YET = re.compile(r"\b(?:will|to|can|must|should|may|would|shall|not|cannot) (?:be|have been) \w+", re.I)
+_DONE = r"(?:processed|sent|made|submitted|initiated|transferred|released|arranged|completed|scheduled)"
+PAYMENT_MADE = re.compile(
+    rf"\b(?:paid|remitted|wired)\b|\b{_DONE}\W+(?:\w+\W+){{0,4}}payments?\b"
+    rf"|\bpayments?\W+(?:\w+\W+){{0,8}}(?:has|have|was|were|is|are)\W+(?:\w+\W+){{0,2}}{_DONE}\b", re.I)
 INTERNAL_ID = re.compile(r"\b(?:[A-Z]{3,4}\d*)\.[A-Za-z0-9_]+")  # CALC and its like, see facts.py
 
 
@@ -85,6 +91,8 @@ def check_code(draft: Draft, facts: dict[str, Fact], audit: Audit, settlement: S
         ground = " ".join(f.text for f in cited)
         if re.search(r"\breasonabl", text, re.I) and "reasonabl" not in ground.lower():
             bad(n, "Only a point marked as reasonableness may be called one.")
+        if PAYMENT_MADE.search(NOT_YET.sub(" ", text)):
+            bad(n, "Nothing has been paid. Say what is accepted as owed, not that a payment was made.")
         for i in INTERNAL_ID.findall(text):
             bad(n, f"{i} is an internal fact ID. List it in `facts` and leave it out of the text.")
 
@@ -164,6 +172,8 @@ amount" is supported when the facts give both amounts and the first is lower.
 
 The writer contests charges. A sentence that says a day was billed wrongly is supported when the facts show that the
 charge does not fit them, for example a day after the last chargeable day. Judge the sentence, not the charge.
+
+No payment has been made. A sentence that says one was made, sent or processed is not supported.
 
 Give one verdict for each sentence, with a short
 reason first. If the reason says that the facts agree with the sentence, `supported` is true."""

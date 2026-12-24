@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { call, longDate, money, type CaseView, type Fact } from "./api";
-import { Conversation } from "./Conversation";
+import { Conversation, type Act } from "./Conversation";
 import { DayStrip } from "./DayStrip";
 import { InvoiceSheet } from "./InvoiceSheet";
+import { LabReport } from "./Lab";
 
 const STATUS: Record<string, string> = {
   RECEIVED: "Reading the invoice", EXTRACTED: "Applying the rules", AUDITED: "Planning the evidence",
@@ -12,10 +13,9 @@ const STATUS: Record<string, string> = {
 };
 const KIND = { rule: "Rule", contract: "Contract", reasonableness: "Reasonableness" };
 
-export function CaseRoom({ id, leave }: { id: string; leave: () => void }) {
+export function CaseRoom({ id, leave, open }: { id: string; leave: () => void; open: (id: string) => void }) {
   const [view, setView] = useState<CaseView | null>(null);
   const [error, setError] = useState("");
-  const [facts, setFacts] = useState<string[]>([]); // the facts behind whatever the visitor picked
 
   useEffect(() => {
     let stream: EventSource | undefined;
@@ -51,13 +51,27 @@ export function CaseRoom({ id, leave }: { id: string; leave: () => void }) {
       </main>
     );
   }
+  return (
+    <Room view={view} act={act} leave={leave}>
+      {error && <p role="alert" className="mb-3 border-2 border-stamp bg-paper p-3 font-semibold text-stamp">{error}</p>}
+      {view.fault && <LabReport view={view} fault={view.fault} open={open} />}
+      {view.hold?.kind === "paused" && !view.fault && (
+        <p className="mb-3">While the case is paused you can <button className="font-semibold underline underline-offset-4" onClick={() => open("recorded")}>watch a recorded run</button>.</p>
+      )}
+    </Room>
+  );
+}
+
+/** The case room itself. A recorded run uses it too, without anything to press. */
+export function Room({ view, act, leave, children }: { view: CaseView; act: Act | null; leave: () => void; children?: ReactNode }) {
+  const [facts, setFacts] = useState<string[]>([]); // the facts behind whatever the visitor picked
   const picked = facts.map((f) => view.facts[f]).filter(Boolean);
   return (
     <div className="mx-auto max-w-[110rem] px-3 pb-10 sm:px-5">
       <Header view={view} leave={leave} />
-      {error && <p role="alert" className="mb-3 border-2 border-stamp bg-paper p-3 font-semibold text-stamp">{error}</p>}
+      {children}
       <main className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 room:grid-cols-[minmax(16rem,22rem)_minmax(0,2fr)_minmax(20rem,26rem)]">
-        <div className="order-5 min-w-0 room:order-1"><InvoiceSheet view={view} facts={picked} /></div>
+        <div className="order-5 min-w-0 room:order-1"><InvoiceSheet view={view} facts={picked} recorded={!act} /></div>
         <div className="contents min-w-0 grid-cols-[minmax(0,1fr)] gap-4 room:order-2 room:grid">
           <div className="order-1 min-w-0"><DayStrip view={view} /></div>
           <div className="order-3 min-w-0"><Grounds view={view} pick={setFacts} /></div>
@@ -73,8 +87,9 @@ export function CaseRoom({ id, leave }: { id: string; leave: () => void }) {
 
 function Header({ view, leave }: { view: CaseView; leave: () => void }) {
   const a = view.amounts;
-  const working = !["AWAITING_APPROVAL", "WAITING_REPLY", "CLOSED"].includes(view.status) && !view.hold;
-  const label = view.hold ? (view.hold.kind === "paused" ? "Paused" : "Needs a person") : STATUS[view.status];
+  const approved = view.status === "AWAITING_APPROVAL" && !view.approval; // a worker is about to send it
+  const working = (approved || !["AWAITING_APPROVAL", "WAITING_REPLY", "CLOSED"].includes(view.status)) && !view.hold;
+  const label = view.hold ? (view.hold.kind === "paused" ? "Paused" : "Needs a person") : approved ? "Approved, sending" : STATUS[view.status];
   return (
     <header className="sticky top-0 z-10 -mx-3 mb-4 border-b border-rule bg-desk px-3 py-3 sm:-mx-5 sm:px-5 max-room:static">
       <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3">
@@ -93,7 +108,7 @@ function Header({ view, leave }: { view: CaseView; leave: () => void }) {
             <dd className="font-semibold">{view.timer_text ?? "None running"}</dd>
           </div>
         </dl>
-        <p role="status" className={`stamp text-base ${view.hold || view.status === "AWAITING_APPROVAL" ? "text-stamp" : ""}`}>
+        <p role="status" className={`stamp text-base ${view.hold || view.approval ? "text-stamp" : ""}`}>
           {label}{working && <span aria-hidden="true" className="ml-1 inline-block motion-safe:animate-pulse">...</span>}
         </p>
       </div>
