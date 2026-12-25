@@ -7,7 +7,7 @@ day. These invoices can be wrong: days billed while the terminal was closed, a w
 requires, or an invoice sent too late. A small importer often has no time to check them and argue. Last Free Day reads
 the invoice, collects the evidence, works out what is really owed, writes to the carrier and handles the answers.
 
-**Try it:** press "Play the carrier", approve the agent's first message, then answer as the shipping line. Bluff,
+**Try it:** open https://last-free-day-production.up.railway.app, press "Play the carrier", approve the agent's first message, then answer as the shipping line. Bluff,
 threaten, offer a discount, or send a real document. Only verified evidence changes the agent's position.
 
 This is not legal advice. All companies, containers and invoices are synthetic, and no real email is sent.
@@ -86,7 +86,8 @@ Gemini Flash-Lite models. On its free tier Google allowed us 500 requests a day 
 to improve its products, and asks for the paid tier when an app serves people in the EEA, Switzerland or the UK.
 
 To host it, build the `Dockerfile` and set `DATABASE_URL` and the model settings. It needs a host that keeps a process
-running, because the workers also watch the deadlines. `LFD_WORKERS=2` suits a small machine.
+running, because the workers also watch the deadlines. `LFD_WORKERS=2` suits a small machine: the live app runs that way on Railway, in
+about 500 MB of memory.
 
 Other commands, in `backend`:
 

@@ -77,7 +77,11 @@ by people who handle these disputes every day.
 
 All cases and companies are synthetic, and no real email is sent. This is not legal advice.
 
-**Built with:** python, fastapi, postgresql, react, typescript, tailwindcss, vite, gemini, pydantic
+**Try it out:** https://last-free-day-production.up.railway.app
+
+**Code:** https://github.com/turgutabbasli/last-free-day
+
+**Built with:** python, fastapi, postgresql, react, typescript, tailwindcss, vite, gemini, pydantic, docker, railway
 
 ## Video script, 2 minutes 45 seconds
 
