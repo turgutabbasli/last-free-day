@@ -179,6 +179,10 @@ ReportLab, HTTPX, the Anthropic SDK, python-multipart, tzdata. **Development:** 
 License). **Models:** Google Gemini 3.5 Flash-Lite and 3.1 Flash-Lite. **Regulation text:** checked against the
 [Cornell LII copy of 46 CFR](https://www.law.cornell.edu/cfr/text/46/part-541). No starter template was used.
 
-**AI tools:** Claude Code was used to write the code, the tests and these documents.
+**Demo video:** edited with HyperFrames and FFmpeg. Voice: ElevenLabs (elevenlabs.io). Music: Aylex, Evolution
+(freetouse.com). Sound effects: Pixabay.
+
+**AI tools:** Claude Code was used to write the code, the tests and these documents, and to record and edit the demo
+video. The voice in the video is generated.
 
 MIT licence, see [LICENSE](LICENSE).

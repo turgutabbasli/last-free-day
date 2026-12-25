@@ -36,7 +36,8 @@ queue, so a worker can die at any moment and the next one goes on. An outbox wit
 out once.
 
 Python, FastAPI, Postgres, React, TypeScript and Tailwind CSS. The models are Google Gemini 3.5 Flash-Lite and 3.1
-Flash-Lite. Claude Code was used to write the code, the tests and the texts.
+Flash-Lite. Claude Code was used to write the code, the tests and the texts. It also recorded and edited the
+video, whose voice comes from ElevenLabs.
 
 ### Results
 
@@ -83,19 +84,33 @@ All cases and companies are synthetic, and no real email is sent. This is not le
 
 **Built with:** python, fastapi, postgresql, react, typescript, tailwindcss, vite, gemini, pydantic, docker, railway
 
-## Video script, 2 minutes 45 seconds
+## Video
 
-Record the screen at 1440 x 900. Use the app with the real model, and cut out the waiting. Say so in a caption:
-"Waiting time cut".
+1 minute 34 seconds. Every picture of the app is a recording of the live site with the real model. The waiting is cut
+or sped up, and the video says so. The voice is generated.
 
-| Time | On screen | Say |
+**Title for YouTube:** Last Free Day: an agent that contests wrong container late fees (voice: elevenlabs.io)
+
+The free plan of ElevenLabs asks for "elevenlabs.io" in the title and allows no commercial use.
+
+**Description:**
+
+> An agent that contests wrong container late fees, and keeps contesting until the case is closed.
+> Try it: https://last-free-day-production.up.railway.app
+> Code: https://github.com/turgutabbasli/last-free-day
+> All companies and cases are synthetic. Not legal advice.
+> Voice: ElevenLabs (elevenlabs.io). Music: Aylex, Evolution (freetouse.com). Sound effects: Pixabay.
+
+| Time | On screen | Voice |
 |---|---|---|
-| 0:00 to 0:15 | The invoice of "Billed while the terminal was closed", then the amount $2,780 | "This importer got a bill for 2,780 dollars because a container stayed too long at the port. Part of it is wrong. Finding out which part, and arguing about it, is what our agent does." |
-| 0:15 to 0:50 | Press "Play the carrier". The days appear. Click 11 November, then a sentence of the draft to show its facts | "The agent reads the invoice and asks for the records it needs. The terminal was closed for three days, and the contract says such days do not count. One more day was billed after the container had left. It contests 1,040 dollars and accepts the rest. Every sentence points to its evidence." |
-| 0:50 to 1:35 | Approve. Send "Send a gate log that is not genuine", then "Send a genuine gate log". Point at the amount at the top | "I approve the message, and now I am the shipping line. First I bluff with a gate log that does not exist. The agent checks it, and the amount stays. Now I send a genuine one: the terminal had reopened on the 13th. The agent changes its own position to 780 dollars and asks me before it answers." |
-| 1:35 to 2:00 | First page, "Crash the worker". Show the log lines with the two process numbers | "Here the worker dies right after sending, before it can write that down. A new process takes over, sees that the message is already out, and does not send it twice." |
-| 2:00 to 2:25 | The diagram in the README, then `/results` | "Models read and write. Code decides. On 40 synthetic cases the agent got every amount right. One single prompt with the same model got 32, but it was four times cheaper. Every case is on this page." |
-| 2:25 to 2:45 | "A charge that is correct", the advice to pay, then the link | "And when the invoice is right, it says: pay this. Last Free Day. Try to beat it yourself." |
+| 0:00 | The invoice and its total | This importer got a bill for 2,780 dollars, because a container stayed too long at the port. Part of it is wrong. Finding out which part, and arguing about it, is what our agent does. |
+| 0:12 | The case opens, the days appear, a sentence shows its facts | The agent reads the invoice and asks for the records it needs. The terminal was closed for three days, and the contract says such days do not count. One more day was billed after the container had left. It contests 1,040 dollars and accepts the rest. Every sentence points to its evidence. |
+| 0:33 | Approval, then the gate log that is not genuine | I approve the message, and now I am the shipping line. First I bluff, with a gate log that does not exist. The agent checks it, and the amount stays. |
+| 0:45 | The genuine gate log | Now I send a genuine one: the terminal had reopened on the 13th. The agent changes its own position to 780 dollars, and asks me before it answers. |
+| 0:56 | "Crash the worker" and its log | Here the worker dies right after sending, before it can write that down. A new process takes over, sees that the message is already out, and does not send it twice. |
+| 1:07 | Diagram | Models read and write. Code decides. |
+| 1:12 | `/results` | On 40 synthetic cases, the agent got every amount right. One single prompt with the same model got 32, but it was almost four times cheaper. Every case is on this page. |
+| 1:24 | "A charge that is correct", then the links | And when the invoice is right, it says: pay this. Last Free Day. Try to beat it yourself. |
 
 ## Checklist for 30 December
 
