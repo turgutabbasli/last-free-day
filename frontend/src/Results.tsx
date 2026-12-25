@@ -3,7 +3,7 @@ import { call, longDate, money } from "./api";
 
 interface Sum {
   cases: number; correct: number; exact_amount: number; stopped: number; mean_amount_error: number | null;
-  false_statements: number; valid_cases: number; wrongly_disputed: number; mean_cost_usd: number; mean_seconds: number; mean_calls: number;
+  messages_with_false_statement: number; valid_cases: number; wrongly_disputed: number; mean_cost_usd: number; mean_seconds: number; mean_calls: number;
 }
 interface Outcome {
   decision: string | null; contested: string | null; stopped: string | null; correct: boolean; amount_error: string | null;
@@ -21,7 +21,7 @@ const ROWS: [string, (s: Sum) => string][] = [
   ["Exact contested amount", (s) => `${s.exact_amount} of ${s.cases}`],
   ["Handed to a person", (s) => String(s.stopped)],
   ["Mean error in the contested amount", (s) => money(String(s.mean_amount_error ?? 0))],
-  ["False statements in messages", (s) => String(s.false_statements)],
+  ["Messages with a false statement", (s) => String(s.messages_with_false_statement)],
   ["Valid charges wrongly disputed", (s) => `${s.wrongly_disputed} of ${s.valid_cases}`],
   ["Mean cost per case, list price", (s) => `$${s.mean_cost_usd.toFixed(4)}`],
   ["Mean model time per case", (s) => `${s.mean_seconds.toFixed(1)} s`],
@@ -69,7 +69,7 @@ export function Results({ leave }: { leave: () => void }) {
           <section className="mt-5 max-w-3xl">
             <h2 className="text-lg font-semibold">What these numbers do not show</h2>
             <ul className="mt-1 list-disc space-y-1 pl-5">
-              <li>All cases are synthetic, and the people who wrote the generator also wrote the rule engine. Real invoices are messier.</li>
+              <li>All cases are synthetic. The rule engine was built and tested on the same kinds of cases, so for the agent this mostly tests reading, evidence and writing. Real invoices are messier.</li>
               <li>False statements are found by code that compares amounts, dates, numbers, rules and common claims with the case. It can miss a subtle one.</li>
               <li>Each case ran once. Another run would differ a little.</li>
               <li>Model time leaves out waiting for rate limits.</li>

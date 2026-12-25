@@ -38,6 +38,8 @@ class WorkerKeeper(threading.Thread):
 
 
 def main() -> None:
+    # numpy reserves about half a gigabyte per process for threads that nothing here needs.
+    os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     keepers = [WorkerKeeper() for _ in range(int(os.environ.get("LFD_WORKERS") or 3))]
     for keeper in keepers:

@@ -119,6 +119,8 @@ Not proven yet: both real model adapters are tested only against a local HTTP se
   goes on. Nothing is published before all 40 cases are done.
 - **Interface:** the Tab key follows the page on a phone, a link jumps to the next step, the explained day stays in
   sight, and the messages stay in place on a wide screen.
+- **Result:** the agent decided 40 of 40 cases correctly, the single prompt 35. The prompt is about four times cheaper
+  and faster. See the README.
 
 Our own score, as a strict judge (out of 10): architecture 8.5, innovation 7.5, utility 6.5, demo 5; weighted 7.2.
 What would raise it most: a public link that stays up on a paid key; more than one invoice layout, because every
